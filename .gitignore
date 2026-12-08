@@ -1,0 +1,19 @@
+# Signing keys — never commit these. Losing the release keystore means
+# the next APK gets a new signature and installed phones must uninstall first.
+*.keystore
+*.jks
+
+# Build output
+build-manual/
+*.apk
+*.apksig
+*.idsig
+
+# Machine-specific Android config
+local.properties
+
+# Gradle / IDE caches
+.gradle/
+build/
+*.iml
+.idea/

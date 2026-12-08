@@ -1,0 +1,70 @@
+# QCS Mobile Bounty Workstation — APK Build Notes
+
+## Deliverable
+
+- [app-debug.apk](sandbox://workspace/qcs-bounty-app/app-debug.apk) — 650 KB, debug-signed
+- Package: `com.qcs.bountyworkstation`
+- App name: QCS Mobile Bounty Workstation
+- Version: 1.0.0 (versionCode 1)
+- minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
+- Verified: `file` reports "Android package (APK), with AndroidManifest.xml,
+  with APK Signing Block"; `apksigner verify` passes (v2 + v3 schemes);
+  `aapt2 dump badging` confirms package, version, SDK levels and label.
+- Contents verified: `assets/index.html` is byte-identical to the approved
+  interface at `~/workspace/qcs-bounty-app/interface/index.html`, and
+  `assets/background.png` matches the approved background art. No redesign.
+
+## What the app is
+
+A native Android app shell (Java `MainActivity`, no AppCompat) with a
+full-screen WebView that loads the exact approved interface from assets.
+JavaScript and localStorage are enabled, so notes / targets / findings
+persist on the phone. No network scanning, nothing is submitted anywhere.
+App icon is the plain black "QCL." text mark with a red period on white —
+no black backdrop.
+
+## How it was built
+
+Toolchain installed in this VM (Dec 8, 2026):
+
+- JDK: Temurin OpenJDK 17.0.21.1 — `/opt/jdk-17.0.21.1+2`
+  (downloaded from Adoptium; `apt-get update` stalled on a slow repo)
+- Android SDK: `/home/hatch/Android/Sdk`
+  - cmdline-tools (latest), platform-tools r37.0.4,
+    platforms;android-34 (platform-34-ext7_r02), build-tools 34.0.0
+  - Packages were downloaded directly with curl and laid into the SDK tree
+    by hand, because `sdkmanager`'s downloader cannot tunnel through this
+    VM's egress proxy (Java HttpURLConnection `doTunneling` failure).
+  - Licences accepted via `licenses/android-sdk-license` hash file.
+- Gradle 8.2 was downloaded but **not used**: Gradle's launcher↔daemon
+  socket handshake fails in this sandbox ("Could not receive a message
+  from the daemon", daemon stays alive and listening but the client never
+  connects — even with `--no-daemon`). Loopback TCP itself works fine.
+- Build instead (reproducible script: `android/build-manual.sh`):
+  `aapt2 compile` → `aapt2 link` → `javac` → `jar` → `d8`
+  → add `classes.dex` → `zipalign` → `apksigner sign` (debug keystore,
+  `androiddebugkey` / password `android`, generated fresh for this build).
+  Full Android project source is in `android/` (manifest, Java activity,
+  resources, icons, Gradle files kept for reference).
+
+## How to install on Ant's phone (moto g play 2026)
+
+1. Download [app-debug.apk](sandbox://workspace/qcs-bounty-app/app-debug.apk)
+   to the phone.
+2. Open it in the file manager / Downloads and tap Install.
+3. If Android blocks it, allow "Install unknown apps" for the browser or
+   file manager when prompted, then tap Install again.
+4. Open "QCS Mobile Bounty Workstation" — the approved landing screen
+   appears (notes centered, bottom category bar). Notes save on the phone.
+
+## Not verified
+
+- Phone-side install / launch was **not** verified — there is no emulator
+  or connected phone in this VM. The APK is structurally valid and
+  signature-verified, but Ant should confirm it opens on his phone.
+- The debug keystore in `android/build-manual/debug.keystore` is for
+  testing only; a release build would need a real release key.
+
+## Signing key — fixed 2026-12-08
+The old build deleted `build-manual/debug.keystore` on every rebuild, so each APK had a new signature and Android refused to install it over the previous version ("package conflicts with an existing package"). Fixed: the keystore is now persistent at `android/qcs-release.keystore` (alias `qcs`, generated once, never deleted by the script). All future rebuilds use the SAME key, so updates install over the app.
+Note: the key from the first installed version is lost, so the first install of this fixed APK requires uninstalling the old app first (data/notes in it will be lost). After that, updates work normally.

@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>QCS — Mobile Bounty Workstation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; overflow:hidden; }
+  body {
+    font-family:'Inter','SamsungOne',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    color:#111; background:#ffffff;
+  }
+  /* ---------- WHOLE PAGE WHITE — art is only subtle floating elements ---------- */
+  .art {
+    position:fixed; pointer-events:none; z-index:0;
+    -webkit-mask-image:radial-gradient(65% 65% at 50% 50%, #000 55%, transparent 100%);
+    mask-image:radial-gradient(65% 65% at 50% 50%, #000 55%, transparent 100%);
+    will-change:transform;
+  }
+  .art1 {
+    top:-30px; right:-100px; width:360px; height:430px; opacity:.20;
+    background:url('background.png') 72% 18%/cover no-repeat;
+    animation:drift1 46s ease-in-out infinite alternate;
+  }
+  .art2 {
+    bottom:70px; left:-120px; width:330px; height:390px; opacity:.15;
+    background:url('background.png') 18% 82%/cover no-repeat;
+    animation:drift2 52s ease-in-out infinite alternate;
+  }
+  @keyframes drift1 { from { transform:translate(0,0) scale(1); } to { transform:translate(-8px,10px) scale(1.04); } }
+  @keyframes drift2 { from { transform:translate(0,0) scale(1); } to { transform:translate(10px,-8px) scale(1.04); } }
+  .pulse-line { position:fixed; left:0; bottom:118px; width:100%; pointer-events:none; opacity:.35; animation:pulse 7s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity:.22; } to { opacity:.5; } }
+
+  /* ---------- 3D side shadowing: black vignette on left/right edges ---------- */
+  .vignette {
+    position:fixed; inset:0; pointer-events:none;
+    background:
+      linear-gradient(90deg, rgba(0,0,0,.48), rgba(0,0,0,.16) 8%, rgba(0,0,0,0) 17%, rgba(0,0,0,0) 83%, rgba(0,0,0,.16) 92%, rgba(0,0,0,.48)),
+      linear-gradient(180deg, rgba(0,0,0,.16), rgba(0,0,0,0) 12%, rgba(0,0,0,0) 88%, rgba(0,0,0,.20));
+    box-shadow:
+      inset 36px 0 52px -18px rgba(0,0,0,.60),
+      inset -36px 0 52px -18px rgba(0,0,0,.60),
+      inset 0 0 90px rgba(0,0,0,.18);
+  }
+
+  /* ---------- layout: floating text only, no boxes ---------- */
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; }
+  .view { flex:1; overflow-y:auto; padding:24px 28px 130px; display:none; scrollbar-width:none; }
+  .view::-webkit-scrollbar { display:none; }
+  .view.active { display:block; }
+  .view.home { display:none; align-items:center; justify-content:center; text-align:center; padding-top:64px; }
+  .view.home.active { display:flex; }
+  .wrap { width:100%; max-width:340px; margin:0 auto; }
+  .home .wrap { max-width:320px; }
+  .legible { text-shadow:0 0 14px rgba(255,255,255,.95), 0 0 30px rgba(255,255,255,.8), 0 1px 2px rgba(255,255,255,.9); }
+
+  .logo { font-size:15px; font-weight:700; letter-spacing:.28em; color:#111; cursor:pointer; }
+  .logo b { color:#e30613; font-weight:700; }
+  .eyebrow { margin-top:22px; font-size:11px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; color:#e30613; }
+  .notes-title { margin-top:8px; font-size:26px; font-weight:700; line-height:1.15; letter-spacing:-.01em; }
+  .notes-sub { margin-top:6px; font-size:13px; line-height:1.5; color:#333; }
+  .note-list { margin-top:26px; list-style:none; }
+  .note-list li { font-size:15px; line-height:1.55; padding:11px 0; border-bottom:1px solid rgba(0,0,0,.14); }
+  .note-list li .x { color:#999; font-size:15px; margin-left:8px; cursor:pointer; }
+  .note-list li.scope { color:#c00; font-weight:600; }
+  .add-note { display:inline-block; margin-top:20px; font-size:14px; font-weight:600; color:#111; cursor:pointer; border-bottom:1px solid #111; padding-bottom:2px; }
+  .quote { margin-top:30px; font-size:13px; font-style:italic; color:#444; line-height:1.5; }
+
+  h1.ptitle { font-size:24px; font-weight:700; letter-spacing:-.01em; }
+  .psub { margin-top:6px; font-size:13px; line-height:1.55; color:#333; }
+  .warn { color:#c00; font-weight:600; }
+  ol.steps, ul.plain { margin-top:18px; list-style:none; }
+  ol.steps li, ul.plain li { font-size:14.5px; line-height:1.55; padding:10px 0; border-bottom:1px solid rgba(0,0,0,.12); }
+  ol.steps li b { font-weight:700; }
+  .num { display:inline-block; width:22px; color:#e30613; font-weight:700; }
+  code, .mono { font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; font-size:13px; color:#111; }
+  .cmd { margin-top:14px; font-size:13px; line-height:1.9; }
+  input[type=text], textarea {
+    width:100%; background:transparent; border:0; border-bottom:1px solid rgba(0,0,0,.35);
+    font:inherit; font-size:14.5px; color:#111; padding:9px 0; outline:none; border-radius:0;
+  }
+  textarea { min-height:150px; line-height:1.6; resize:vertical; }
+  input::placeholder, textarea::placeholder { color:#888; }
+  .field { margin-top:16px; }
+  label { font-size:11px; font-weight:600; letter-spacing:.18em; text-transform:uppercase; color:#666; }
+  .linklike { display:inline-block; margin-top:18px; font-size:14px; font-weight:600; color:#111; cursor:pointer; border-bottom:1px solid #111; padding-bottom:2px; }
+  .check { cursor:pointer; }
+  .check.done { color:#111; }
+  .check.done::before { content:'✓ '; color:#e30613; font-weight:700; }
+  .check::before { content:'○ '; color:#999; }
+  .toolrow { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+  .toolrow .mono { font-size:12px; color:#444; text-align:right; word-break:break-all; }
+  .foot-note { margin-top:26px; font-size:12px; color:#666; line-height:1.6; }
+
+  /* ---------- bottom category bar — floating 3D pill, the only bar ---------- */
+  nav {
+    position:fixed; left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom)); z-index:10;
+    display:flex; background:rgba(255,255,255,.85);
+    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,.70);
+    border-radius:22px;
+    box-shadow:
+      0 16px 30px rgba(0,0,0,.45),
+      0 5px 12px rgba(0,0,0,.30),
+      inset 0 1px 0 rgba(255,255,255,.95),
+      inset 0 -2px 4px rgba(0,0,0,.06);
+    padding:8px 4px 10px;
+  }
+  nav button {
+    flex:1; background:none; border:0; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    font:inherit; font-size:10.5px; font-weight:500; color:#555; padding:2px 0;
+  }
+  nav button svg { width:21px; height:21px; stroke:#555; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  nav button.on { color:#111; font-weight:700; }
+  nav button.on svg { stroke:#111; }
+  nav button.on::after { content:''; width:5px; height:5px; border-radius:50%; background:#e30613; margin-top:1px; }
+</style>
+</head>
+<body>
+<div class="art art1"></div>
+<div class="art art2"></div>
+<svg class="pulse-line" viewBox="0 0 390 40" preserveAspectRatio="none" aria-hidden="true">
+  <polyline points="0,30 90,30 120,8 210,8 240,30 390,30" fill="none" stroke="#e30613" stroke-width="1.6"/>
+  <circle cx="240" cy="30" r="3" fill="#e30613"/>
+</svg>
+<div class="vignette"></div>
+
+<div class="screen">
+  <!-- HOME / LANDING : notes only, centered, floating over the art -->
+  <section class="view home active legible" id="view-home">
+    <div class="wrap">
+      <div class="logo" onclick="go('home')">QCL<b>.</b></div>
+      <div class="eyebrow">Current bounty</div>
+      <div class="notes-title">Hyatt</div>
+      <p class="notes-sub">HackerOne program — notes for this bounty, nothing else.</p>
+      <ul class="note-list" id="noteList"></ul>
+      <span class="add-note" onclick="addNote()">+ Add note</span>
+      <p class="quote">“Think like an attacker, not a scanner.”</p>
+    </div>
+  </section>
+
+  <!-- RECON -->
+  <section class="view legible" id="view-recon">
+    <div class="wrap">
+      <h1 class="ptitle">Recon</h1>
+      <p class="psub">Automated recon, manual investigation. A scanner hit is only a lead — never a confirmed finding.</p>
+      <p class="cmd"><code>./recon.sh discover www.hyatt.com</code><br><code>./recon.sh scan www.hyatt.com</code></p>
+      <p class="psub warn">Scan needs a manually reviewed approved_hosts.txt and your confirmation first.</p>
+      <ol class="steps" id="reconSteps"></ol>
+    </div>
+  </section>
+
+  <!-- TARGETS -->
+  <section class="view legible" id="view-targets">
+    <div class="wrap">
+      <h1 class="ptitle">Targets</h1>
+      <p class="psub">Only assets confirmed by the current official program policy go in approved. Discovery alone never authorizes testing.</p>
+      <ul class="plain" id="targetList"></ul>
+      <span class="linklike" onclick="addTarget()">+ Add target</span>
+      <p class="foot-note">scope.txt — rules copied from the official policy.<br>discovered.txt — hostnames found, not authorized.<br>approved.txt — exact hostnames you verified, fail-closed.</p>
+    </div>
+  </section>
+
+  <!-- FINDINGS -->
+  <section class="view legible" id="view-findings">
+    <div class="wrap">
+      <h1 class="ptitle">Findings</h1>
+      <p class="psub">Severity and bounty eligibility are separate. A serious issue can still be out of scope or ineligible for payment.</p>
+      <div class="field"><label>Title</label><input type="text" id="fTitle" placeholder="e.g. Stored XSS in search"></div>
+      <div class="field"><label>Asset</label><input type="text" id="fAsset" placeholder="exact hostname"></div>
+      <span class="linklike" onclick="addFinding()">+ Add finding</span>
+      <ul class="plain" id="findingList" style="margin-top:22px"></ul>
+      <p class="foot-note">Qualify every lead on all five:</p>
+      <ul class="plain" id="checks"></ul>
+    </div>
+  </section>
+
+  <!-- REPORTS -->
+  <section class="view legible" id="view-reports">
+    <div class="wrap">
+      <h1 class="ptitle">Reports</h1>
+      <p class="psub">Draft it here. You decide whether and when to submit it — this app never submits anything.</p>
+      <div class="field"><label>Draft</label><textarea id="reportDraft" placeholder="Title&#10;&#10;Summary&#10;&#10;Steps to reproduce&#10;1. &#10;2. &#10;&#10;Impact&#10;&#10;Evidence"></textarea></div>
+      <span class="linklike" onclick="copyReport()">Copy report</span>
+      <span class="linklike" style="margin-left:18px" onclick="fillReport()">Use first finding</span>
+      <p class="foot-note" id="copyMsg"></p>
+    </div>
+  </section>
+
+  <!-- TOOLS -->
+  <section class="view legible" id="view-tools">
+    <div class="wrap">
+      <h1 class="ptitle">Tools</h1>
+      <p class="psub">Confirmed in Termux. Nothing here installs or runs on its own.</p>
+      <ul class="plain" id="toolList"></ul>
+      <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>dnsx · katana · gau · anew · jq · gf · interactsh-client</p>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view legible" id="view-settings">
+    <div class="wrap">
+      <h1 class="ptitle">Settings</h1>
+      <p class="psub">Strictly verified program scope only. Authorized, non-destructive, rate-limited testing — within the current program's rules.</p>
+      <ul class="plain">
+        <li>Scope policy — verified scope only, fail-closed</li>
+        <li>Never promise a payout</li>
+        <li>No report is submitted without your approval</li>
+        <li>Do not treat discovery as permission to test</li>
+      </ul>
+      <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.0.0<br>Research · Validate · Report</p>
+    </div>
+  </section>
+</div>
+
+<nav id="nav">
+  <button data-tab="recon" onclick="go('recon')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Recon</button>
+  <button data-tab="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Targets</button>
+  <button data-tab="findings" onclick="go('findings')"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4.5" ry="5.5"/><circle cx="12" cy="7.5" r="2.4"/><path d="M7.5 11L4 9M7.5 14H3.5M7.5 17l-3.5 2M16.5 11l3.5-2M16.5 14h3.5M16.5 17l3.5 2M12 5.2V3"/></svg>Findings</button>
+  <button data-tab="reports" onclick="go('reports')"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg>Reports</button>
+  <button data-tab="tools" onclick="go('tools')"><svg viewBox="0 0 24 24"><path d="M14 7a4 4 0 0 1 5.6-3.7l-3 3 1.4 1.4 3-3A4 4 0 0 1 17 10.5L8.5 19H5v-3.5z"/></svg>Tools</button>
+  <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
+</nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('qcs:'+k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
+  set(k, v) { try { localStorage.setItem('qcs:'+k, JSON.stringify(v)); } catch(e){} }
+};
+let notes = store.get('notes', [
+  { t:'Scope NOT verified — check the HackerOne policy first.', scope:true },
+  { t:'Review the Hyatt program rules and exact in-scope hostnames.', scope:false },
+  { t:'Run ./recon.sh discover www.hyatt.com only after scope is verified.', scope:false }
+]);
+let targets = store.get('targets', [{ n:'Hyatt — HackerOne', s:'Scope NOT verified' }]);
+let findings = store.get('findings', []);
+
+function go(tab){
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  $('view-' + tab).classList.add('active');
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  window.scrollTo(0,0);
+}
+function renderNotes(){
+  $('noteList').innerHTML = notes.map((n,i) =>
+    `<li class="${n.scope?'scope':''}">${esc(n.t)}<span class="x" onclick="delNote(${i})">×</span></li>`).join('');
+}
+function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function addNote(){
+  const t = prompt('New note for Hyatt:');
+  if (t && t.trim()) { notes.push({t:t.trim(), scope:false}); store.set('notes', notes); renderNotes(); }
+}
+function delNote(i){ notes.splice(i,1); store.set('notes', notes); renderNotes(); }
+function renderTargets(){
+  $('targetList').innerHTML = targets.map(t =>
+    `<li><b>${esc(t.n)}</b><br><span class="${t.s.includes('NOT')?'warn':''}">${esc(t.s)}</span></li>`).join('');
+}
+function addTarget(){
+  const n = prompt('Target name / program:');
+  if (n && n.trim()) { targets.push({n:n.trim(), s:'Scope NOT verified'}); store.set('targets', targets); renderTargets(); }
+}
+const CHECKS = ['Asset eligibility — is the exact asset in scope?','Security impact — real confidentiality, integrity or availability impact?','Exploitability — reproducible reliably and safely?','Program eligibility — does the policy accept this class and method?','Evidence quality — enough for a reviewer to verify?'];
+function renderChecks(){
+  const done = store.get('checks', {});
+  $('checks').innerHTML = CHECKS.map((c,i) =>
+    `<li class="check ${done[i]?'done':''}" onclick="toggleCheck(${i})">${c}</li>`).join('');
+}
+function toggleCheck(i){
+  const done = store.get('checks', {}); done[i] = !done[i];
+  store.set('checks', done); renderChecks();
+}
+function renderFindings(){
+  $('findingList').innerHTML = findings.length ? findings.map((f,i) =>
+    `<li><b>${esc(f.t)}</b><br><span style="color:#555">${esc(f.a)}</span> <span class="x" style="color:#999;cursor:pointer" onclick="delFinding(${i})">×</span></li>`).join('')
+    : '<li style="color:#666">No findings yet — a scanner alert is only a lead.</li>';
+}
+function addFinding(){
+  const t = $('fTitle').value.trim(), a = $('fAsset').value.trim();
+  if (!t) { alert('Give the finding a title first.'); return; }
+  findings.push({t, a:a||'asset not set'}); store.set('findings', findings);
+  $('fTitle').value=''; $('fAsset').value=''; renderFindings();
+}
+function delFinding(i){ findings.splice(i,1); store.set('findings', findings); renderFindings(); }
+function fillReport(){
+  const f = findings[0];
+  $('reportDraft').value = f
+    ? `${f.t}\n\nAsset: ${f.a}\n\nSummary:\n\nSteps to reproduce:\n1. \n2. \n\nImpact:\n\nEvidence:\n`
+    : 'Title\n\nSummary:\n\nSteps to reproduce:\n1. \n2. \n\nImpact:\n\nEvidence:\n';
+}
+function copyReport(){
+  const el = $('reportDraft');
+  el.select();
+  try { document.execCommand('copy'); } catch(e){}
+  if (navigator.clipboard) navigator.clipboard.writeText(el.value).catch(()=>{});
+  $('copyMsg').textContent = 'Copied. Nothing was submitted.';
+}
+function clearData(){
+  if (confirm('Clear saved notes, targets, findings and checks?')) {
+    ['notes','targets','findings','checks'].forEach(k => { try{ localStorage.removeItem('qcs:'+k); }catch(e){} });
+    location.reload();
+  }
+}
+$('reconSteps').innerHTML = [
+  'Program selection and policy review',
+  'Scope verification — approved hosts only',
+  'Reconnaissance — subdomains, DNS, live hosts',
+  'Web intelligence — crawl, JavaScript, API routes',
+  'Vulnerability investigation — safe checks, manual validation',
+  'Finding qualification — the five checks',
+  'Evidence collection — URLs, requests, timestamps',
+  'Bounty assessment — severity is not eligibility',
+  'Report drafting — you decide whether to submit'
+].map((s,i) => `<li><span class="num">${i+1}</span>${s}</li>`).join('');
+$('toolList').innerHTML = [
+  ['subfinder','/data/data/com.termux/files/home/go/bin/subfinder'],
+  ['httpx','/data/data/com.termux/files/home/go/bin/httpx'],
+  ['nuclei','/data/data/com.termux/files/home/go/bin/nuclei']
+].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
+
+renderNotes(); renderTargets(); renderFindings(); renderChecks();
+const tab = new URLSearchParams(location.search).get('tab');
+if (tab && $('view-'+tab)) go(tab);
+</script>
+</body>
+</html>
