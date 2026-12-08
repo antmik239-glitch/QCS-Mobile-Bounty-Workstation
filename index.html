@@ -162,8 +162,18 @@
     <div class="wrap">
       <h1 class="ptitle">Recon</h1>
       <p class="psub">Automated recon, manual investigation. A scanner hit is only a lead — never a confirmed finding.</p>
-      <p class="cmd"><code>./recon.sh discover www.hyatt.com</code><br><code>./recon.sh scan www.hyatt.com</code></p>
-      <p class="psub warn">Scan needs a manually reviewed approved_hosts.txt and your confirmation first.</p>
+      <p class="psub" id="termuxState">Termux: checking…</p>
+      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="www.hyatt.com"></div>
+      <p class="psub" id="scopeGate"></p>
+      <span class="linklike" id="scopeToggle" onclick="toggleScope()">I checked the Hyatt policy — mark scope verified</span>
+      <p class="cmd"><code>./recon.sh discover &lt;domain&gt;</code><br><code>./recon.sh scan &lt;domain&gt;</code></p>
+      <span class="linklike" onclick="runRecon('discover')">Run discover in Termux</span><br>
+      <span class="linklike" onclick="runRecon('scan')">Run scan in Termux</span><br>
+      <span class="linklike" onclick="runReconForeground()">Open live in Termux</span>
+      <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it. Scan needs a manually reviewed approved_hosts.txt and your confirmation first.</p>
+      <p class="foot-note">Run log — output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
+      <pre id="runLog" class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px"></pre>
+      <span class="linklike" onclick="saveOutputAsEvidence()">Save last output as evidence</span>
       <ol class="steps" id="reconSteps"></ol>
     </div>
   </section>
@@ -175,6 +185,10 @@
       <p class="psub">Only assets confirmed by the current official program policy go in approved. Discovery alone never authorizes testing.</p>
       <ul class="plain" id="targetList"></ul>
       <span class="linklike" onclick="addTarget()">+ Add target</span>
+      <p class="foot-note">Approved hosts — your approved_hosts.txt. Exact hostnames only, from the official policy. Nothing runs unless the domain is on this list and scope is marked verified.</p>
+      <ul class="plain" id="approvedList"></ul>
+      <div class="field"><label>Add approved host</label><input type="text" id="approvedInput" placeholder="www.hyatt.com"></div>
+      <span class="linklike" onclick="addApproved()">+ Add approved host</span>
       <p class="foot-note">scope.txt — rules copied from the official policy.<br>discovered.txt — hostnames found, not authorized.<br>approved.txt — exact hostnames you verified, fail-closed.</p>
     </div>
   </section>
@@ -211,6 +225,10 @@
       <h1 class="ptitle">Tools</h1>
       <p class="psub">Confirmed in Termux. Nothing here installs or runs on its own.</p>
       <ul class="plain" id="toolList"></ul>
+      <span class="linklike" onclick="runTool('subfinder')">Run subfinder check in Termux</span><br>
+      <span class="linklike" onclick="runTool('httpx')">Run httpx check in Termux</span><br>
+      <span class="linklike" onclick="runTool('nuclei')">Run nuclei check in Termux</span>
+      <p class="psub">Tools run in the APK only, on an approved host, after scope is verified. Nuclei is rate-limited and uses a limited template set (cve, exposure, misconfig) — it is still an active check, so only run it on a verified in-scope host.</p>
       <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>dnsx · katana · gau · anew · jq · gf · interactsh-client</p>
     </div>
   </section>
@@ -226,6 +244,12 @@
         <li>No report is submitted without your approval</li>
         <li>Do not treat discovery as permission to test</li>
       </ul>
+      <p class="psub" id="termuxSetup">Termux connection — checking…</p>
+      <span class="linklike" onclick="renderTermuxStatus()">Check Termux setup</span><br>
+      <span class="linklike" onclick="grantTermux()">Grant Termux permission</span><br>
+      <span class="linklike" onclick="openTermuxApp()">Open Termux</span>
+      <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
+      <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
       <p class="foot-note">QCS Mobile Bounty Workstation v1.0.0<br>Research · Validate · Report</p>
     </div>
@@ -254,6 +278,112 @@ let notes = store.get('notes', [
 ]);
 let targets = store.get('targets', [{ n:'Hyatt — HackerOne', s:'Scope NOT verified' }]);
 let findings = store.get('findings', []);
+let approvedHosts = store.get('approvedHosts', []);
+let scopeVerified = store.get('scopeVerified', false);
+let lastTermux = store.get('termuxLog', null);
+const IN_APP = !!(window.QCS && window.QCS.termuxRun);
+function termuxCmd(kind, domain){
+  if (kind === 'discover') return './recon.sh discover ' + domain;
+  if (kind === 'scan') return './recon.sh scan ' + domain + '  (rate-limited, approved hosts only)';
+  if (kind === 'subfinder') return 'subfinder -d ' + domain + ' -silent';
+  if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
+  if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
+  return kind + ' ' + domain;
+}
+function currentDomain(){
+  const el = $('reconDomain');
+  return el ? el.value.trim().toLowerCase() : 'www.hyatt.com';
+}
+function gateOk(domain){
+  if (!scopeVerified) { alert('Scope is NOT verified. Read the Hyatt HackerOne policy, add the exact host to Approved hosts in Targets, then mark scope verified.'); return false; }
+  if (!approvedHosts.map(h => h.toLowerCase()).includes(domain)) { alert('That hostname is not on your Approved hosts list. Add it in Targets first — exact hostnames from the official policy only.'); return false; }
+  return true;
+}
+function runInTermux(kind, domain, background){
+  if (!IN_APP) { alert('Termux runs only in the QCS app (APK), not on this website. The browser cannot run Termux commands. Install the APK and tap Run there.'); return; }
+  if (!gateOk(domain)) return;
+  const cmd = termuxCmd(kind, domain);
+  if (!confirm('Run this in Termux?\n\n' + cmd + '\n\nApproved host only, rate-limited, non-destructive. Nothing is submitted anywhere.')) return;
+  let r;
+  try { r = JSON.parse(QCS.termuxRun(kind, domain, JSON.stringify(approvedHosts), scopeVerified, background)); }
+  catch(e){ alert('Could not send to Termux: ' + e); return; }
+  if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux(kind, domain, 'BLOCKED: ' + (r.error || 'unknown')); return; }
+  logTermux(kind, domain, 'Sent to Termux (id ' + r.executionId + ')' + (background ? ' — output returns here when it finishes.' : ' — opening the live session in Termux.'));
+}
+function runRecon(kind){ runInTermux(kind, currentDomain(), true); }
+function runReconForeground(){ runInTermux('discover', currentDomain(), false); }
+function runTool(tool){ runInTermux(tool, currentDomain(), true); }
+function logTermux(kind, domain, text){
+  const line = '[' + new Date().toLocaleTimeString() + '] ' + kind + ' ' + domain + ' — ' + text + '\n';
+  const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + line;
+}
+window.__qcsTermuxResult = function(res){
+  try {
+    lastTermux = res; store.set('termuxLog', res);
+    const out = (res.stdout || '') + (res.stderr ? '\n[stderr]\n' + res.stderr : '');
+    const head = '[' + (res.label || 'termux') + '] exit ' + res.exitCode + (res.err && res.err !== -1 ? ' — Termux error: ' + (res.errmsg || res.err) : '') + '\n';
+    const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + head + out + '\n';
+    if (res.stdoutOriginalLength) logTermux('note', '', 'Output was truncated by Termux (original length ' + res.stdoutOriginalLength + '). Full results are in Termux under recon_<domain>/');
+  } catch(e){}
+};
+function saveOutputAsEvidence(){
+  if (!lastTermux || !lastTermux.stdout) { alert('No Termux output to save yet — run something first.'); return; }
+  const t = (lastTermux.label || 'Termux output');
+  findings.push({t: t, a: currentDomain()});
+  store.set('findings', findings);
+  const ev = store.get('evidence', {}); ev[findings.length - 1] = lastTermux.stdout.slice(0, 8000);
+  store.set('evidence', ev);
+  renderFindings();
+  alert('Saved as evidence on finding: ' + t);
+}
+function toggleScope(){
+  scopeVerified = !scopeVerified; store.set('scopeVerified', scopeVerified);
+  renderScopeGate();
+}
+function renderScopeGate(){
+  const el = $('scopeGate'); if (!el) return;
+  el.textContent = scopeVerified
+    ? 'Scope verified by you — runs are allowed only on Approved hosts.'
+    : 'Scope NOT verified — no run is allowed until you check the HackerOne policy and mark it verified.';
+  const t = $('scopeToggle'); if (t) t.textContent = scopeVerified ? 'Unmark scope verified' : 'I checked the Hyatt policy — mark scope verified';
+}
+function renderApproved(){
+  const el = $('approvedList'); if (!el) return;
+  el.innerHTML = approvedHosts.length ? approvedHosts.map((h,i) =>
+    `<li>${esc(h)}<span class="x" style="color:#999;cursor:pointer" onclick="delApproved(${i})"> ×</span></li>`).join('')
+    : '<li style="color:#666">No approved hosts yet — add exact hostnames from the official policy.</li>';
+}
+function addApproved(){
+  const v = $('approvedInput').value.trim().toLowerCase();
+  if (!/^[a-z0-9]([a-z0-9.-]{0,253}[a-z0-9])?$/.test(v)) { alert('That is not a valid exact hostname.'); return; }
+  if (!approvedHosts.includes(v)) { approvedHosts.push(v); store.set('approvedHosts', approvedHosts); }
+  $('approvedInput').value=''; renderApproved();
+}
+function delApproved(i){ approvedHosts.splice(i,1); store.set('approvedHosts', approvedHosts); renderApproved(); }
+function renderTermuxStatus(){
+  const line = (el, txt) => { if (el) el.textContent = txt; };
+  if (!IN_APP) {
+    line($('termuxState'), 'Website — Termux runs only in the APK. Install the app to run recon from here.');
+    line($('termuxSetup'), 'Website — Termux runs only in the APK. Install the app to run recon from here.');
+    return;
+  }
+  try {
+    const st = JSON.parse(QCS.termuxStatus());
+    const txt = 'Termux: ' + (st.termuxInstalled ? 'installed ' + (st.termuxVersion || '') : 'NOT installed')
+      + ' · RUN_COMMAND permission: ' + (st.runCommandGranted ? 'granted' : 'NOT granted — grant it in Settings > Apps > QCS > Permissions > Additional permissions, and set allow-external-apps=true in Termux');
+    line($('termuxState'), txt);
+    line($('termuxSetup'), txt);
+  } catch(e) {
+    line($('termuxState'), 'Termux: could not check status.');
+  }
+}
+function grantTermux(){ if (IN_APP) { QCS.requestRunCommandPermission(); setTimeout(renderTermuxStatus, 800); } else alert('Grant the permission in the APK: Settings > Apps > QCS > Permissions > Additional permissions.'); }
+function openTermuxApp(){ if (IN_APP) QCS.openTermux(); else alert('Open the Termux app on your phone.'); }
+function restoreLastResult(){
+  if (lastTermux && lastTermux.stdout) {
+    const el = $('runLog'); if (el) el.textContent = '[last run: ' + (lastTermux.label || '') + '] exit ' + lastTermux.exitCode + '\n' + lastTermux.stdout + '\n';
+  }
+}
 
 /* ---------- draggable oval nav bar (position persists) ---------- */
 (function(){
@@ -381,6 +511,7 @@ $('toolList').innerHTML = [
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
+renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult();
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
 </script>
