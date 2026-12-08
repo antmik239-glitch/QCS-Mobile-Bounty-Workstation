@@ -35,16 +35,16 @@
   .pulse-line { position:fixed; left:0; bottom:118px; width:100%; pointer-events:none; opacity:.35; animation:pulse 7s ease-in-out infinite alternate; }
   @keyframes pulse { from { opacity:.22; } to { opacity:.5; } }
 
-  /* ---------- 3D side shadowing: black vignette on left/right edges ---------- */
+  /* ---------- Subtle frame shadow around the WHOLE screen — barely noticeable ---------- */
   .vignette {
     position:fixed; inset:0; pointer-events:none;
     background:
-      linear-gradient(90deg, rgba(0,0,0,.48), rgba(0,0,0,.16) 8%, rgba(0,0,0,0) 17%, rgba(0,0,0,0) 83%, rgba(0,0,0,.16) 92%, rgba(0,0,0,.48)),
-      linear-gradient(180deg, rgba(0,0,0,.16), rgba(0,0,0,0) 12%, rgba(0,0,0,0) 88%, rgba(0,0,0,.20));
+      linear-gradient(90deg, rgba(0,0,0,.10), rgba(0,0,0,0) 5%, rgba(0,0,0,0) 95%, rgba(0,0,0,.10)),
+      linear-gradient(180deg, rgba(0,0,0,.10), rgba(0,0,0,0) 5%, rgba(0,0,0,0) 95%, rgba(0,0,0,.10));
     box-shadow:
-      inset 36px 0 52px -18px rgba(0,0,0,.60),
-      inset -36px 0 52px -18px rgba(0,0,0,.60),
-      inset 0 0 90px rgba(0,0,0,.18);
+      inset 0 0 0 1px rgba(0,0,0,.05),
+      inset 0 0 22px rgba(0,0,0,.07),
+      inset 0 0 56px rgba(0,0,0,.035);
   }
 
   /* ---------- layout: floating text only, no boxes ---------- */
