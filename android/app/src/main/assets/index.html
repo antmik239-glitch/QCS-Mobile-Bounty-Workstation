@@ -26,6 +26,14 @@
       inset 0 0 56px rgba(0,0,0,.035);
   }
 
+
+  /* ---------- QCL logo, top corner, plain black, no backdrop ---------- */
+  .corner-logo { position:fixed; top:14px; left:20px; z-index:5; font-size:15px; font-weight:700; letter-spacing:.28em; color:#111; cursor:pointer; }
+  .corner-logo b { color:#111; font-weight:700; }
+  /* ---------- tiny Android robot, running across the very bottom, small & slow ---------- */
+  .android-run { position:fixed; left:-60px; bottom:2px; width:34px; height:23px; z-index:1; pointer-events:none; animation:androidRun 38s linear infinite; }
+  @keyframes androidRun { from { transform:translateX(0); } to { transform:translateX(110vw); } }
+
   /* ---------- layout: floating text only, no boxes ---------- */
   .screen { position:fixed; inset:0; display:flex; flex-direction:column; }
   .view { flex:1; overflow-y:auto; padding:24px 28px 130px; display:none; scrollbar-width:none; }
@@ -38,24 +46,24 @@
   .legible { text-shadow:0 0 14px rgba(255,255,255,.95), 0 0 30px rgba(255,255,255,.8), 0 1px 2px rgba(255,255,255,.9); }
 
   .logo { font-size:15px; font-weight:700; letter-spacing:.28em; color:#111; cursor:pointer; }
-  .logo b { color:#e30613; font-weight:700; }
-  .eyebrow { margin-top:22px; font-size:11px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; color:#e30613; }
+  .logo b { color:#111111; font-weight:700; }
+  .eyebrow { margin-top:22px; font-size:11px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; color:#111111; }
   .notes-title { margin-top:8px; font-size:26px; font-weight:700; line-height:1.15; letter-spacing:-.01em; }
   .notes-sub { margin-top:6px; font-size:13px; line-height:1.5; color:#333; }
   .note-list { margin-top:26px; list-style:none; }
   .note-list li { font-size:15px; line-height:1.55; padding:11px 0; border-bottom:1px solid rgba(0,0,0,.14); }
   .note-list li .x { color:#999; font-size:15px; margin-left:8px; cursor:pointer; }
-  .note-list li.scope { color:#c00; font-weight:600; }
+  .note-list li.scope { color:#111; font-weight:600; }
   .add-note { display:inline-block; margin-top:20px; font-size:14px; font-weight:600; color:#111; cursor:pointer; border-bottom:1px solid #111; padding-bottom:2px; }
   .quote { margin-top:30px; font-size:13px; font-style:italic; color:#444; line-height:1.5; }
 
   h1.ptitle { font-size:24px; font-weight:700; letter-spacing:-.01em; }
   .psub { margin-top:6px; font-size:13px; line-height:1.55; color:#333; }
-  .warn { color:#c00; font-weight:600; }
+  .warn { color:#111; font-weight:600; }
   ol.steps, ul.plain { margin-top:18px; list-style:none; }
   ol.steps li, ul.plain li { font-size:14.5px; line-height:1.55; padding:10px 0; border-bottom:1px solid rgba(0,0,0,.12); }
   ol.steps li b { font-weight:700; }
-  .num { display:inline-block; width:22px; color:#e30613; font-weight:700; }
+  .num { display:inline-block; width:22px; color:#111111; font-weight:700; }
   code, .mono { font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; font-size:13px; color:#111; }
   .cmd { margin-top:14px; font-size:13px; line-height:1.9; }
   input[type=text], textarea {
@@ -69,7 +77,7 @@
   .linklike { display:inline-block; margin-top:18px; font-size:14px; font-weight:600; color:#111; cursor:pointer; border-bottom:1px solid #111; padding-bottom:2px; }
   .check { cursor:pointer; }
   .check.done { color:#111; }
-  .check.done::before { content:'✓ '; color:#e30613; font-weight:700; }
+  .check.done::before { content:'✓ '; color:#111111; font-weight:700; }
   .check::before { content:'○ '; color:#999; }
   .toolrow { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
   .toolrow .mono { font-size:12px; color:#444; text-align:right; word-break:break-all; }
@@ -103,17 +111,18 @@
   nav button svg { width:21px; height:21px; stroke:#555; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   nav button.on { color:#111; font-weight:700; }
   nav button.on svg { stroke:#111; }
-  nav button.on::after { content:''; width:5px; height:5px; border-radius:50%; background:#e30613; margin-top:1px; }
+  nav button.on::after { content:''; width:5px; height:5px; border-radius:50%; background:#111111; margin-top:1px; }
 </style>
 </head>
 <body>
 <div class="vignette"></div>
+<div class="corner-logo" onclick="go('home')">QCL<b>.</b></div>
+<svg class="android-run" viewBox="0 0 60 40" aria-hidden="true"><g fill="#111" opacity="0.55"><rect x="18" y="12" width="24" height="16" rx="8"/><rect x="14" y="27" width="5" height="9" rx="2.5"/><rect x="41" y="27" width="5" height="9" rx="2.5"/><rect x="10" y="14" width="4" height="10" rx="2" transform="rotate(20 12 19)"/><rect x="46" y="14" width="4" height="10" rx="2" transform="rotate(-20 48 19)"/><circle cx="26" cy="19" r="2" fill="#fff"/><circle cx="34" cy="19" r="2" fill="#fff"/><rect x="22" y="4" width="2.5" height="8" rx="1.2" transform="rotate(-18 23 8)"/><rect x="36" y="4" width="2.5" height="8" rx="1.2" transform="rotate(18 37 8)"/></g></svg>
 
 <div class="screen">
   <!-- HOME / LANDING : notes only, centered, floating over the art -->
   <section class="view home active legible" id="view-home">
     <div class="wrap">
-      <div class="logo" onclick="go('home')">QCL<b>.</b></div>
       <div class="eyebrow">Current bounty</div>
       <div class="notes-title">Hyatt</div>
       <p class="notes-sub">HackerOne program — notes for this bounty, nothing else.</p>
