@@ -1,14 +1,117 @@
 package com.qcs.bountyworkstation;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+
+/**
+ * QCS Mobile Bounty Workstation — native WebView shell + Termux bridge.
+ *
+ * Termux connection (verified against the official Termux RUN_COMMAND wiki):
+ *   Intent action  : "com.termux.RUN_COMMAND"
+ *   Component      : com.termux / com.termux.app.RunCommandService
+ *   Extras         : "com.termux.RUN_COMMAND_PATH" (String, mandatory, absolute
+ *                    path of the executable),
+ *                    "com.termux.RUN_COMMAND_ARGUMENTS" (String[]),
+ *                    "com.termux.RUN_COMMAND_WORKDIR" (String),
+ *                    "com.termux.RUN_COMMAND_BACKGROUND" (boolean),
+ *                    "com.termux.RUN_COMMAND_SESSION_ACTION" (String),
+ *                    "com.termux.RUN_COMMAND_LABEL" (String),
+ *                    "com.termux.RUN_COMMAND_DESCRIPTION" (String),
+ *                    "com.termux.RUN_COMMAND_PENDING_INTENT" (Parcelable).
+ *   Results (Termux >= 0.109) come back through the PendingIntent in the
+ *   TERMUX_SERVICE.EXTRA_PLUGIN_RESULT_BUNDLE bundle: stdout / stderr /
+ *   exit code / err / errmsg. Foreground commands return a session
+ *   transcript in stdout; background commands return stdout and stderr
+ *   separately. Output is truncated by Termux to max 100KB combined.
+ *
+ *   Mandatory setup on the phone (done once, by the user, in Termux):
+ *     1. Termux app installed (F-Droid / GitHub build, >= 0.109).
+ *     2. In Termux:  echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+ *                     termux-reload-settings
+ *     3. Grant QCS the permission: Settings > Apps > QCS > Permissions >
+ *        Additional permissions > "Run commands in Termux environment".
+ *   Termux:API is NOT needed for this — RUN_COMMAND lives in Termux itself.
+ *
+ * SAFETY — enforced in Java as well as in the web UI, fail-closed:
+ *   - Only exact hostnames on the approved list may be used, and only
+ *     when scopeVerified is true. Discovered hostnames are never enough.
+ *   - Only five fixed command templates exist (discover / scan /
+ *     subfinder / httpx / nuclei). The domain is validated against
+ *     ^[A-Za-z0-9.-]+$ and against the approved list; no other text
+ *     from the UI ever reaches a shell.
+ *   - Nothing runs without the user tapping Run and confirming the
+ *     exact command in the app first.
+ *   - No auto-exploit, no auto-submit, no destructive commands.
+ *   - Scan / nuclei / httpx are active checks: rate-limited, verified
+ *     scope only.
+ */
 public class MainActivity extends Activity {
+
+    private static final String TAG = "QCS-Termux";
+    private static final String TERMUX_PACKAGE = "com.termux";
+    private static final String TERMUX_HOME = "/data/data/com.termux/files/home";
+    private static final String TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash";
+    private static final String SUBFINDER = "/data/data/com.termux/files/home/go/bin/subfinder";
+    private static final String HTTPX = "/data/data/com.termux/files/home/go/bin/httpx";
+    private static final String NUCLEI = "/data/data/com.termux/files/home/go/bin/nuclei";
+    private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
+    private static final String RESULT_ACTION = "com.qcs.bountyworkstation.TERMUX_RESULT";
+    private static final String PREFS = "qcs_termux";
+    private static final String PREF_LAST_RESULT = "last_result";
+
+    // Candidate keys for the Termux result bundle (TermuxConstants values
+    // are not bundled here, so we try the documented key names and also
+    // scan the returned intent for any Bundle extra — see handleResult).
+    private static final String[] RESULT_BUNDLE_KEYS = {
+            "com.termux.RUN_COMMAND_RESULT",
+            "com.termux.RUN_COMMAND_RESULT_BUNDLE",
+            "com.termux.TERMUX_SERVICE.RESULT_BUNDLE"
+    };
+    private static final String[] STDOUT_KEYS = {
+            "stdout", "com.termux.RUN_COMMAND_RESULT_STDOUT"
+    };
+    private static final String[] STDERR_KEYS = {
+            "stderr", "com.termux.RUN_COMMAND_RESULT_STDERR"
+    };
+    private static final String[] EXIT_KEYS = {
+            "exit_code", "com.termux.RUN_COMMAND_RESULT_EXIT_CODE"
+    };
+    private static final String[] ERR_KEYS = {
+            "err", "com.termux.RUN_COMMAND_RESULT_ERR"
+    };
+    private static final String[] ERRMSG_KEYS = {
+            "errmsg", "com.termux.RUN_COMMAND_RESULT_ERRMSG"
+    };
+
+    private static final Pattern HOSTNAME = Pattern.compile(
+            "^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$");
+
+    private static final AtomicInteger EXECUTION_ID = new AtomicInteger(1000);
 
     private WebView webView;
 
@@ -19,7 +122,6 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         setContentView(webView);
 
-        // Full-screen, edge to edge — the interface is the whole screen.
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
@@ -34,10 +136,60 @@ public class MainActivity extends Activity {
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         webView.setWebViewClient(new WebViewClient());
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok,
+                                (d, w) -> result.confirm())
+                        .setOnCancelListener(d -> result.cancel())
+                        .show();
+                return true;
+            }
 
-        // Load the exact approved QCS interface from assets. No redesign.
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok,
+                                (d, w) -> result.confirm())
+                        .setNegativeButton(android.R.string.cancel,
+                                (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel())
+                        .show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView view, String url, String message,
+                                      String defaultValue, JsPromptResult result) {
+                EditText input = new EditText(MainActivity.this);
+                input.setText(defaultValue == null ? "" : defaultValue);
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setView(input)
+                        .setPositiveButton(android.R.string.ok,
+                                (d, w) -> result.confirm(input.getText().toString()))
+                        .setNegativeButton(android.R.string.cancel,
+                                (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel())
+                        .show();
+                return true;
+            }
+        });
+
+        webView.addJavascriptInterface(new QCSBridge(), "QCS");
+
         webView.loadUrl("file:///android_asset/index.html");
+        handleResultIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleResultIntent(intent);
     }
 
     @Override
@@ -46,6 +198,323 @@ public class MainActivity extends Activity {
             webView.goBack();
         } else {
             super.onBackPressed();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Termux result handling (PendingIntent -> this activity)
+    // ------------------------------------------------------------------
+
+    private void handleResultIntent(Intent intent) {
+        if (intent == null || !RESULT_ACTION.equals(intent.getAction())) return;
+        try {
+            JSONObject result = parseResultIntent(intent);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(PREF_LAST_RESULT, result.toString()).apply();
+            deliverResultToWeb(result);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to parse Termux result", e);
+        }
+    }
+
+    private JSONObject parseResultIntent(Intent intent) throws Exception {
+        JSONObject out = new JSONObject();
+        out.put("executionId", intent.getIntExtra("execution_id", 0));
+        out.put("label", intent.getStringExtra("label"));
+        out.put("kind", intent.getStringExtra("kind"));
+
+        Bundle bundle = null;
+        for (String key : RESULT_BUNDLE_KEYS) {
+            bundle = intent.getBundleExtra(key);
+            if (bundle != null) break;
+        }
+        if (bundle == null) {
+            // Fallback: Termux may deliver the bundle under a key we did
+            // not list — take the first Bundle extra in the intent.
+            Bundle extras = intent.getExtras();
+            if (extras != null) {
+                for (String key : extras.keySet()) {
+                    Object v = extras.get(key);
+                    if (v instanceof Bundle) { bundle = (Bundle) v; break; }
+                }
+            }
+        }
+        if (bundle == null) {
+            out.put("stdout", "");
+            out.put("stderr", "");
+            out.put("exitCode", -1);
+            out.put("err", -1);
+            out.put("errmsg", "No result bundle returned by Termux. "
+                    + "Termux may be older than 0.109, or the command was "
+                    + "cancelled. Check the live session in Termux.");
+            return out;
+        }
+        // Log every key so a mismatch can be diagnosed from logcat.
+        for (String key : bundle.keySet()) {
+            Log.d(TAG, "result bundle key: " + key + " = " + bundle.get(key));
+        }
+        out.put("stdout", firstString(bundle, STDOUT_KEYS));
+        out.put("stderr", firstString(bundle, STDERR_KEYS));
+        out.put("exitCode", firstInt(bundle, EXIT_KEYS, -1));
+        out.put("err", firstInt(bundle, ERR_KEYS, -1));
+        out.put("errmsg", firstString(bundle, ERRMSG_KEYS));
+        out.put("stdoutOriginalLength",
+                firstString(bundle, new String[]{"stdout_original_length",
+                        "com.termux.RUN_COMMAND_RESULT_STDOUT_ORIGINAL_LENGTH"}));
+        out.put("stderrOriginalLength",
+                firstString(bundle, new String[]{"stderr_original_length",
+                        "com.termux.RUN_COMMAND_RESULT_STDERR_ORIGINAL_LENGTH"}));
+        return out;
+    }
+
+    private static String firstString(Bundle b, String[] keys) {
+        for (String k : keys) {
+            String v = b.getString(k);
+            if (v != null) return v;
+        }
+        return "";
+    }
+
+    private static int firstInt(Bundle b, String[] keys, int def) {
+        for (String k : keys) {
+            if (b.containsKey(k)) {
+                try { return b.getInt(k); } catch (Exception ignored) {}
+                try { return Integer.parseInt(b.getString(k)); } catch (Exception ignored) {}
+            }
+        }
+        return def;
+    }
+
+    private void deliverResultToWeb(final JSONObject result) {
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.__qcsTermuxResult && window.__qcsTermuxResult("
+                                + result.toString() + ")", null);
+            }
+        });
+    }
+
+    private void toast(final String msg) {
+        runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show());
+    }
+
+    // ------------------------------------------------------------------
+    // JavaScript bridge — called only from the QCS interface
+    // ------------------------------------------------------------------
+
+    public class QCSBridge {
+
+        /** Status of the Termux connection, as a JSON string. */
+        @JavascriptInterface
+        public String termuxStatus() {
+            try {
+                JSONObject s = new JSONObject();
+                boolean installed = false;
+                String version = "";
+                try {
+                    PackageInfo pi = getPackageManager()
+                            .getPackageInfo(TERMUX_PACKAGE, 0);
+                    installed = true;
+                    version = pi.versionName + " (" + pi.versionCode + ")";
+                } catch (PackageManager.NameNotFoundException e) {
+                    installed = false;
+                }
+                boolean granted = checkSelfPermission(RUN_COMMAND_PERMISSION)
+                        == PackageManager.PERMISSION_GRANTED;
+                s.put("termuxInstalled", installed);
+                s.put("termuxVersion", version);
+                s.put("runCommandGranted", granted);
+                s.put("needsTermux109", true);
+                return s.toString();
+            } catch (Exception e) {
+                return "{\"termuxInstalled\":false,\"runCommandGranted\":false}";
+            }
+        }
+
+        /** Last Termux result received (JSON string), or "" if none. */
+        @JavascriptInterface
+        public String getLastResult() {
+            return getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getString(PREF_LAST_RESULT, "");
+        }
+
+        /** Best-effort runtime request for the RUN_COMMAND permission.
+         *  Custom permissions defined by Termux are normally granted by
+         *  the user in Settings, not through this dialog — the UI
+         *  explains the manual path either way. */
+        @JavascriptInterface
+        public void requestRunCommandPermission() {
+            try {
+                requestPermissions(new String[]{RUN_COMMAND_PERMISSION}, 1);
+            } catch (Exception e) {
+                Log.e(TAG, "permission request failed", e);
+            }
+        }
+
+        /** Open the Termux app so the user can work a session live. */
+        @JavascriptInterface
+        public void openTermux() {
+            try {
+                Intent i = getPackageManager().getLaunchIntentForPackage(TERMUX_PACKAGE);
+                if (i != null) {
+                    startActivity(i);
+                } else {
+                    toast("Termux is not installed on this phone.");
+                }
+            } catch (Exception e) {
+                toast("Could not open Termux: " + e.getMessage());
+            }
+        }
+
+        /**
+         * Run one whitelisted recon command in Termux.
+         *
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei
+         * @param domain      exact hostname, must be on approvedHosts
+         * @param approvedJson JSON array of approved exact hostnames
+         * @param scopeVerified true only if the user confirmed the policy
+         * @param background  true = run in background, result returns to
+         *                    this app; false = open the live Termux session
+         * @return JSON string: {ok, error?, executionId?, command?}
+         */
+        @JavascriptInterface
+        public String termuxRun(String kind, String domain, String approvedJson,
+                                boolean scopeVerified, boolean background) {
+            try {
+                JSONObject res = new JSONObject();
+                if (!scopeVerified) {
+                    return denied(res, "Scope is NOT verified. Read the HackerOne "
+                            + "policy and mark the target verified in the app first.");
+                }
+                if (kind == null || domain == null) {
+                    return denied(res, "Missing command or domain.");
+                }
+                kind = kind.trim();
+                domain = domain.trim().toLowerCase();
+                if (!HOSTNAME.matcher(domain).matches()) {
+                    return denied(res, "Not a valid exact hostname: " + domain);
+                }
+                JSONArray approved = new JSONArray(approvedJson == null ? "[]" : approvedJson);
+                boolean onList = false;
+                for (int i = 0; i < approved.length(); i++) {
+                    if (domain.equalsIgnoreCase(approved.optString(i, "").trim())) {
+                        onList = true;
+                        break;
+                    }
+                }
+                if (!onList) {
+                    return denied(res, "Hostname is not on your approved list: " + domain
+                            + ". Add only exact hostnames from the official policy.");
+                }
+                String script = buildScript(kind, domain);
+                if (script == null) {
+                    return denied(res, "Unknown command: " + kind);
+                }
+                if (!isTermuxInstalled()) {
+                    return denied(res, "Termux is not installed on this phone.");
+                }
+                if (checkSelfPermission(RUN_COMMAND_PERMISSION)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    return denied(res, "QCS does not have the Termux RUN_COMMAND "
+                            + "permission yet. Grant it in Settings > Apps > QCS > "
+                            + "Permissions > Additional permissions, then tap Run again.");
+                }
+
+                int executionId = EXECUTION_ID.getAndIncrement();
+                Intent resultIntent = new Intent(MainActivity.this, MainActivity.class);
+                resultIntent.setAction(RESULT_ACTION);
+                resultIntent.putExtra("execution_id", executionId);
+                resultIntent.putExtra("label", kind + " " + domain);
+                resultIntent.putExtra("kind", kind);
+                int flags = PendingIntent.FLAG_ONE_SHOT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    flags |= PendingIntent.FLAG_MUTABLE;
+                }
+                PendingIntent pending = PendingIntent.getActivity(
+                        MainActivity.this, executionId, resultIntent, flags);
+
+                Intent intent = new Intent();
+                intent.setClassName(TERMUX_PACKAGE, "com.termux.app.RunCommandService");
+                intent.setAction("com.termux.RUN_COMMAND");
+                intent.putExtra("com.termux.RUN_COMMAND_PATH", TERMUX_BASH);
+                intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
+                        new String[]{"-c", script});
+                intent.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME);
+                intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", background);
+                intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+                intent.putExtra("com.termux.RUN_COMMAND_LABEL",
+                        "QCS: " + kind + " " + domain);
+                intent.putExtra("com.termux.RUN_COMMAND_DESCRIPTION",
+                        "QCS Mobile Bounty Workstation — approved host only, "
+                                + "rate-limited, non-destructive.");
+                intent.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);
+
+                startService(intent);
+                res.put("ok", true);
+                res.put("executionId", executionId);
+                res.put("command", script);
+                res.put("background", background);
+                Log.i(TAG, "Sent to Termux id=" + executionId + " kind=" + kind
+                        + " domain=" + domain + " background=" + background);
+                return res.toString();
+            } catch (Exception e) {
+                Log.e(TAG, "termuxRun failed", e);
+                try {
+                    JSONObject res = new JSONObject();
+                    return denied(res, "Could not send to Termux: " + e.getMessage()
+                            + " — open Termux once first, then tap Run again.");
+                } catch (Exception ignored) {
+                    return "{\"ok\":false,\"error\":\"Termux send failed\"}";
+                }
+            }
+        }
+
+        private String denied(JSONObject res, String msg) throws Exception {
+            res.put("ok", false);
+            res.put("error", msg);
+            return res.toString();
+        }
+
+        private boolean isTermuxInstalled() {
+            try {
+                getPackageManager().getPackageInfo(TERMUX_PACKAGE, 0);
+                return true;
+            } catch (PackageManager.NameNotFoundException e) {
+                return false;
+            }
+        }
+
+        /**
+         * Fixed templates only. The domain is already validated and is
+         * the only substituted value — no other UI text reaches a shell.
+         */
+        private String buildScript(String kind, String domain) {
+            String recon = "if [ -x ./recon.sh ]; then R=./recon.sh; "
+                    + "elif [ -x ~/QCS-Bounty/modules/recon.sh ]; then R=~/QCS-Bounty/modules/recon.sh; "
+                    + "elif [ -x ~/QCS-Bounty/recon.sh ]; then R=~/QCS-Bounty/recon.sh; "
+                    + "else echo 'QCS_ERROR: recon.sh not found. Expected ./recon.sh or ~/QCS-Bounty/modules/recon.sh'; exit 2; fi";
+            switch (kind) {
+                case "discover":
+                    return recon + "; \"$R\" discover " + domain;
+                case "scan":
+                    // recon.sh may ask for confirmation; answer it from stdin
+                    // so a background run does not hang waiting for a TTY.
+                    return recon + "; printf 'y\\ny\\n' | \"$R\" scan " + domain;
+                case "subfinder":
+                    return "SUB=$(command -v subfinder || echo " + SUBFINDER + "); "
+                            + "\"$SUB\" -d " + domain + " -silent";
+                case "httpx":
+                    return "HX=$(command -v httpx || echo " + HTTPX + "); "
+                            + "\"$HX\" -u https://" + domain + " -silent -status-code -title";
+                case "nuclei":
+                    return "NU=$(command -v nuclei || echo " + NUCLEI + "); "
+                            + "\"$NU\" -u https://" + domain
+                            + " -silent -tags cve,exposure,misconfig "
+                            + "-severity low,medium,high,critical -rate-limit 5";
+                default:
+                    return null;
+            }
         }
     }
 }

@@ -68,3 +68,43 @@ Toolchain installed in this VM (Dec 8, 2026):
 ## Signing key — fixed 2026-12-08
 The old build deleted `build-manual/debug.keystore` on every rebuild, so each APK had a new signature and Android refused to install it over the previous version ("package conflicts with an existing package"). Fixed: the keystore is now persistent at `android/qcs-release.keystore` (alias `qcs`, generated once, never deleted by the script). All future rebuilds use the SAME key, so updates install over the app.
 Note: the key from the first installed version is lost, so the first install of this fixed APK requires uninstalling the old app first (data/notes in it will be lost). After that, updates work normally.
+
+## v1.1.0 — Termux bridge (2026-12-08)
+
+- The APK now runs recon IN the app, through Termux. The website cannot do
+  this — a browser page cannot run Termux commands, so on the website the
+  Run buttons explain that and point at the APK.
+- How it works (verified against Termux's official RUN_COMMAND wiki):
+  QCS sends an intent to Termux's RunCommandService
+  (action `com.termux.RUN_COMMAND`, component
+  `com.termux/com.termux.app.RunCommandService`) with extras
+  `com.termux.RUN_COMMAND_PATH` = Termux bash,
+  `com.termux.RUN_COMMAND_ARGUMENTS` = `["-c", "<fixed script>"]`,
+  `com.termux.RUN_COMMAND_WORKDIR` = Termux home,
+  `com.termux.RUN_COMMAND_BACKGROUND` = true, plus a PendingIntent.
+  Termux (>= 0.109) sends the result back through that PendingIntent;
+  QCS shows stdout/stderr/exit code in the Recon run log. Output is
+  truncated by Termux at 100KB combined; full results stay in Termux
+  under `recon_<domain>/`.
+- Manifest declares `com.termux.permission.RUN_COMMAND` and a
+  `<queries>` entry for `com.termux` (needed at targetSdk 34).
+  MainActivity is `singleTop` so the result intent reaches it.
+- Safety, enforced in Java as well as in the UI: only five fixed command
+  templates exist (discover / scan / subfinder / httpx / nuclei); the
+  domain must match `^[A-Za-z0-9.-]+$`, be on the Approved hosts list,
+  and scope must be marked verified — otherwise the run is refused.
+  Hyatt scope is NOT verified by default. Every run shows the exact
+  command and asks for confirmation first. No auto-exploit, no
+  auto-submit. Nuclei is rate-limited (-rate-limit 5) with a limited
+  template set (cve, exposure, misconfig).
+- One-time setup on the phone (in Termux):
+  `echo 'allow-external-apps=true' >> ~/.termux/termux.properties`
+  then `termux-reload-settings`, and grant QCS the permission in
+  Settings > Apps > QCS > Permissions > Additional permissions.
+  Termux:API is NOT needed — RUN_COMMAND lives in Termux itself.
+- Not verified without Ant's phone: the intent/result round-trip has
+  NOT been tested on a real device. Known unknowns: the exact result
+  bundle key (QCS tries the documented keys and scans for any Bundle
+  extra, logging all keys to logcat), background-service start on
+  Android 12+, and whether recon.sh exists at ./recon.sh or
+  ~/QCS-Bounty/modules/recon.sh (the app reports a clear error if not).
