@@ -34,6 +34,31 @@
   .android-run { position:fixed; left:-60px; bottom:2px; width:34px; height:23px; z-index:1; pointer-events:none; animation:androidRun 38s linear infinite; }
   @keyframes androidRun { from { transform:translateX(0); } to { transform:translateX(110vw); } }
 
+
+  /* ---------- modern & immersive: soft depth, smooth motion, no clutter ---------- */
+  body { background:radial-gradient(130% 100% at 50% 0%, #ffffff 55%, #f6f6f7 100%); }
+  .view { animation:viewIn .45s ease both; }
+  .view.active { animation:viewIn .45s ease both; }
+  @keyframes viewIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+  .wrap { animation:wrapIn .6s cubic-bezier(.22,.8,.3,1) both; }
+  @keyframes wrapIn { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+  .corner-logo { animation:wrapIn .7s cubic-bezier(.22,.8,.3,1) both; }
+  nav { transition:transform .25s ease, box-shadow .25s ease; }
+  nav:active { transform:translateY(-2px) scale(1.01); }
+  nav button { transition:transform .18s ease, color .18s ease; }
+  nav button:active { transform:translateY(-2px) scale(1.08); }
+  .note-list li { transition:transform .2s ease; }
+  .note-list li:active { transform:translateX(3px); }
+  .add-note, .linklike { transition:transform .2s ease, opacity .2s ease; }
+  .add-note:active, .linklike:active { transform:translateY(-1px); opacity:.75; }
+  /* tiny Android feels alive: gentle bob while it runs */
+  .android-run g { animation:androidBob .55s ease-in-out infinite alternate; transform-box:fill-box; transform-origin:center; }
+  @keyframes androidBob { from { transform:translateY(0); } to { transform:translateY(-2.5px); } }
+  /* airy, modern type */
+  .notes-title { letter-spacing:-.02em; }
+  .note-list li { line-height:1.65; }
+  .psub, .notes-sub { line-height:1.65; }
+
   /* ---------- layout: floating text only, no boxes ---------- */
   .screen { position:fixed; inset:0; display:flex; flex-direction:column; }
   .view { flex:1; overflow-y:auto; padding:24px 28px 130px; display:none; scrollbar-width:none; }
@@ -117,7 +142,7 @@
 <body>
 <div class="vignette"></div>
 <div class="corner-logo" onclick="go('home')">QCL<b>.</b></div>
-<svg class="android-run" viewBox="0 0 60 40" aria-hidden="true"><g fill="#111" opacity="0.55"><rect x="18" y="12" width="24" height="16" rx="8"/><rect x="14" y="27" width="5" height="9" rx="2.5"/><rect x="41" y="27" width="5" height="9" rx="2.5"/><rect x="10" y="14" width="4" height="10" rx="2" transform="rotate(20 12 19)"/><rect x="46" y="14" width="4" height="10" rx="2" transform="rotate(-20 48 19)"/><circle cx="26" cy="19" r="2" fill="#fff"/><circle cx="34" cy="19" r="2" fill="#fff"/><rect x="22" y="4" width="2.5" height="8" rx="1.2" transform="rotate(-18 23 8)"/><rect x="36" y="4" width="2.5" height="8" rx="1.2" transform="rotate(18 37 8)"/></g></svg>
+<svg class="android-run" viewBox="0 0 60 40" aria-hidden="true"><g class="bob" fill="#111" opacity="0.55"><rect x="18" y="12" width="24" height="16" rx="8"/><rect x="14" y="27" width="5" height="9" rx="2.5"/><rect x="41" y="27" width="5" height="9" rx="2.5"/><rect x="10" y="14" width="4" height="10" rx="2" transform="rotate(20 12 19)"/><rect x="46" y="14" width="4" height="10" rx="2" transform="rotate(-20 48 19)"/><circle cx="26" cy="19" r="2" fill="#fff"/><circle cx="34" cy="19" r="2" fill="#fff"/><rect x="22" y="4" width="2.5" height="8" rx="1.2" transform="rotate(-18 23 8)"/><rect x="36" y="4" width="2.5" height="8" rx="1.2" transform="rotate(18 37 8)"/></g></svg>
 
 <div class="screen">
   <!-- HOME / LANDING : notes only, centered, floating over the art -->
