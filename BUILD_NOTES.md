@@ -137,3 +137,34 @@ Note: the key from the first installed version is lost, so the first install of 
   tappable, discover → "Found 3 subdomains." + scan button appears,
   scan 403 → plain-English 403 message, gate blocked → plain-English
   block + Fix link. Phone-side run NOT verified — Ant must test it.
+
+## v1.3.0 — Crawl / JS / API module (2026-12-09)
+
+- New one-tap action: "Crawl site" — a big button in Recon (always there)
+  and on Home (appears after a discover run, next to "Check for
+  vulnerabilities"). One tap checks the same fail-closed gate as Run check
+  (scope verified AND domain on Approved hosts, same confirm dialog showing
+  the exact command), then crawls in Termux.
+- Under the hood (MainActivity.java, new fixed "crawl" template — the sixth):
+  katana crawls the exact approved hostname only (depth 3, JS crawling on,
+  rate-limited 5/s), gau adds known URLs for the same host. Output is
+  capped at 200 lines each; full lists stay in Termux under
+  crawl_<domain>/ (katana.txt, gau.txt). No spidering to other domains,
+  non-destructive, no auto-submit, no auto-exploit.
+- Results in plain English, e.g. "Crawled 8 pages — found 2 JavaScript
+  files and 3 API routes." plus a list of the API routes / JS files found
+  and a note when URLs carry parameters (?…). Leads only, never confirmed
+  findings. If katana/gau are missing, Termux reports "Missing tool" and
+  the app says the run didn't finish.
+- Termux install block (also in the app under Tools, with a Copy button):
+  pkg install -y golang git; mkdir -p ~/go/bin; export PATH; go install
+  github.com/projectdiscovery/katana/cmd/katana@latest and
+  github.com/lc/gau/v2/cmd/gau@latest; command -v katana gau to check.
+  Nothing installs on its own — Ant pastes the block into Termux himself.
+- All localStorage keys unchanged, so saved data survives the update.
+- Verified in headless Chromium with a stubbed Termux bridge: JS clean,
+  gate blocks with nothing sent, Fix-gate then Crawl sends kind=crawl,
+  crawl result parses to counts + lists, missing-tool result shows
+  "Run didn't finish.", discover reveals the Home Crawl button.
+  Phone-side crawl NOT verified — Ant must install katana/gau and tap
+  Crawl site on his phone.

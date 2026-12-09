@@ -165,6 +165,7 @@
       <p class="target-line">Target: <b id="homeTarget">www.hyatt.com</b></p>
       <button class="bigbtn" id="btnRunCheck" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
+      <button class="bigbtn secondary" id="btnCrawl" onclick="oneTapCrawl()" hidden>Crawl site</button>
       <p class="plain-result" id="homeResult"></p>
       <p class="plain-result-sub" id="homeResultSub"></p>
       <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
@@ -184,8 +185,10 @@
       <p class="psub" id="scopeGate"></p>
       <button class="bigbtn" id="btnRunCheck2" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
+      <button class="bigbtn secondary" id="btnCrawl2" onclick="oneTapCrawl()">Crawl site</button>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
+      <ul class="plain" id="crawlList" hidden></ul>
       <span class="linklike" id="gateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it.</p>
       <p class="foot-note">Run log — full output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
@@ -243,7 +246,17 @@
       <ul class="plain" id="toolList"></ul>
       <p class="psub">To run a check, go back Home and tap <b>Run check</b> — that is the only button you need.</p>
       <p class="psub">Tools run in the APK only, on an approved host, after scope is verified. Nuclei is rate-limited and uses a limited template set (cve, exposure, misconfig) — it is still an active check, so only run it on a verified in-scope host.</p>
-      <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>dnsx · katana · gau · anew · jq · gf · interactsh-client</p>
+      <p class="psub">Crawl module — install katana + gau in Termux first (paste this whole block into Termux):</p>
+      <pre class="mono" id="crawlInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/projectdiscovery/katana/cmd/katana@latest
+go install github.com/lc/gau/v2/cmd/gau@latest
+command -v katana gau
+ls -l ~/go/bin/katana ~/go/bin/gau</pre>
+      <span class="linklike" onclick="copyCrawlInstall()">Copy install block</span>
+      <p class="foot-note" id="crawlInstallMsg"></p>
+      <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>dnsx · anew · jq · gf · interactsh-client</p>
     </div>
   </section>
 
@@ -265,7 +278,7 @@
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.2.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.3.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -303,6 +316,7 @@ function termuxCmd(kind, domain){
   if (kind === 'subfinder') return 'subfinder -d ' + domain + ' -silent';
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
+  if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
   return kind + ' ' + domain;
 }
 function currentDomain(){
@@ -371,6 +385,23 @@ function oneTapScan(){
   setPlainResult('Checking ' + domain + ' for vulnerabilities…', 'Rate-limited, approved host only. Results show here.');
   runInTermux('scan', domain, true);
 }
+function showCrawlBtn(show){
+  ['btnCrawl','btnCrawl2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function oneTapCrawl(){
+  const domain = currentDomain();
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Crawl site there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  setPlainResult('Crawling ' + domain + '…', 'Following links and JavaScript on this host only, rate-limited. This can take a minute. Results show here.');
+  runInTermux('crawl', domain, true);
+}
+function copyCrawlInstall(){
+  const el = $('crawlInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('crawlInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
 function interpretResult(res){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
@@ -386,6 +417,26 @@ function interpretResult(res){
     setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.');
     return;
   }
+  if (label.indexOf('crawl') === 0) {
+    const urls = [...new Set(out.split('\n').map(l => l.trim()).filter(l => /^https?:\/\//i.test(l)))];
+    const js = urls.filter(u => /\.js(\?|#|$)/i.test(u));
+    const api = urls.filter(u => /\/(api|graphql|rest|v1|v2|v3|auth|oauth|internal)\b|\.json(\?|#|$)/i.test(u));
+    const params = urls.filter(u => u.indexOf('?') !== -1);
+    const list = $('crawlList');
+    if (urls.length === 0) {
+      setPlainResult('Nothing found yet.', 'The site may be blocking the crawl, or katana / gau is not installed yet — check Tools for the install block.');
+      if (list) list.hidden = true;
+      return;
+    }
+    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything.');
+    if (list) {
+      const show = api.slice(0, 5).concat(js.slice(0, 3));
+      list.innerHTML = show.map(u => '<li class="mono" style="font-size:12px;word-break:break-all">' + esc(u) + '</li>').join('')
+        + (params.length ? '<li>Also found ' + params.length + ' URL' + (params.length > 1 ? 's' : '') + ' with parameters (?…) — worth a look.</li>' : '');
+      list.hidden = show.length === 0 && params.length === 0;
+    }
+    return;
+  }
   // discover
   let n = null;
   const m = out.match(/Found (\d+) subdomains?/i);
@@ -398,7 +449,7 @@ function interpretResult(res){
   if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
   if (n > 0) {
     setPlainResult('Found ' + n + ' subdomain' + (n > 1 ? 's' : '') + '.', 'Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site.');
-    discoverDone = true; store.set('discoverDone', true); showScanBtn(true);
+    discoverDone = true; store.set('discoverDone', true); showScanBtn(true); showCrawlBtn(true);
   } else {
     setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');
   }
@@ -599,12 +650,14 @@ if (_reconStepsEl) _reconStepsEl.innerHTML = [
 $('toolList').innerHTML = [
   ['subfinder','/data/data/com.termux/files/home/go/bin/subfinder'],
   ['httpx','/data/data/com.termux/files/home/go/bin/httpx'],
-  ['nuclei','/data/data/com.termux/files/home/go/bin/nuclei']
+  ['nuclei','/data/data/com.termux/files/home/go/bin/nuclei'],
+  ['katana','/data/data/com.termux/files/home/go/bin/katana'],
+  ['gau','/data/data/com.termux/files/home/go/bin/gau']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult();
-syncHomeTarget(); if (discoverDone) showScanBtn(true);
+syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
 </script>

@@ -60,8 +60,8 @@ import java.util.regex.Pattern;
  * SAFETY — enforced in Java as well as in the web UI, fail-closed:
  *   - Only exact hostnames on the approved list may be used, and only
  *     when scopeVerified is true. Discovered hostnames are never enough.
- *   - Only five fixed command templates exist (discover / scan /
- *     subfinder / httpx / nuclei). The domain is validated against
+ *   - Only six fixed command templates exist (discover / scan /
+ *     subfinder / httpx / nuclei / crawl). The domain is validated against
  *     ^[A-Za-z0-9.-]+$ and against the approved list; no other text
  *     from the UI ever reaches a shell.
  *   - Nothing runs without the user tapping Run and confirming the
@@ -79,6 +79,8 @@ public class MainActivity extends Activity {
     private static final String SUBFINDER = "/data/data/com.termux/files/home/go/bin/subfinder";
     private static final String HTTPX = "/data/data/com.termux/files/home/go/bin/httpx";
     private static final String NUCLEI = "/data/data/com.termux/files/home/go/bin/nuclei";
+    private static final String KATANA = "/data/data/com.termux/files/home/go/bin/katana";
+    private static final String GAU = "/data/data/com.termux/files/home/go/bin/gau";
     private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
     private static final String RESULT_ACTION = "com.qcs.bountyworkstation.TERMUX_RESULT";
     private static final String PREFS = "qcs_termux";
@@ -370,7 +372,7 @@ public class MainActivity extends Activity {
         /**
          * Run one whitelisted recon command in Termux.
          *
-         * @param kind        one of discover | scan | subfinder | httpx | nuclei
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl
          * @param domain      exact hostname, must be on approvedHosts
          * @param approvedJson JSON array of approved exact hostnames
          * @param scopeVerified true only if the user confirmed the policy
@@ -512,6 +514,22 @@ public class MainActivity extends Activity {
                             + "\"$NU\" -u https://" + domain
                             + " -silent -tags cve,exposure,misconfig "
                             + "-severity low,medium,high,critical -rate-limit 5";
+                case "crawl":
+                    // Crawl this host only: katana follows links + JS on the
+                    // exact approved hostname (depth 3, rate-limited), gau
+                    // adds known URLs for the same host. No other domains.
+                    // Output is capped (head -n 200 each) so the 100KB
+                    // Termux result limit is not blown; full lists stay in
+                    // Termux under crawl_<domain>/.
+                    return "mkdir -p crawl_" + domain + "; "
+                            + "KA=$(command -v katana || echo " + KATANA + "); "
+                            + "GA=$(command -v gau || echo " + GAU + "); "
+                            + "if [ ! -x \"$KA\" ] && [ ! -x \"$GA\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: katana and gau. In Termux run: go install github.com/projectdiscovery/katana/cmd/katana@latest && go install github.com/lc/gau/v2/cmd/gau@latest'; exit 2; fi; "
+                            + "if [ -x \"$KA\" ]; then \"$KA\" -u https://" + domain
+                            + " -d 3 -jc -rl 5 -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
+                            + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
+                            + " 2>/dev/null | grep -F " + domain + " | tee crawl_" + domain + "/gau.txt | head -n 200; fi";
                 default:
                     return null;
             }

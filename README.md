@@ -6,52 +6,33 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 1.2.0 (versionCode 3)
+- Version: 1.3.0 (versionCode 4)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)
 
-- **Whole page white, clean, no designs at all** except one tiny Android
-  robot running along the bottom edge, small and slow. All text is black.
-  The page feels almost 3D from a barely-noticeable frame shadow.
+- **Whole page white.** The hyper-realistic art (hooded code figure + red
+  circuit lines, from Ant's screenshot) is only two subtle floating elements
+  around the centered notes, at 15–20% opacity, slowly drifting. Live
+  background animation is subtle only.
 - **Notes for the current bounty, centered on screen**, in plain black text
   (Inter / Samsung-type sans). Current target: **Hyatt** on HackerOne —
   scope is **NOT verified**, check the HackerOne policy first.
-- **Nothing else** except the QCL logo as plain black text (`QCL.`) in
-  the top corner — no black backdrop behind it — and the bottom bar.
+- **Nothing else** except the QCL logo as plain black text (`QCL.` with a
+  red period) — no black backdrop behind it — and the bottom bar.
 - **No header at the top. No boxes, no cards, no panels.** All wording
   floats on the page.
-- **A barely-noticeable frame shadow** around all four sides of the
-  screen, and the **oval category bar at the bottom** floats with a soft
-  3D shadow. The bar is draggable — move it anywhere and it stays where
-  you put it. Recon, Targets, Findings, Reports, Tools, Settings.
+- **Black shadowing on the left and right sides** of the screen, and around
+  the **floating category bar at the bottom**, so the page feels 3D. The bar
+  is one floating pill: Recon, Targets, Findings, Reports, Tools, Settings.
 
 Other tabs keep the same plain floating-text style: Recon (9-step workflow,
-`./recon.sh discover` / `scan`, `approved_hosts.txt` warning), Targets
+`./recon.sh discover` / `scan`, one-tap "Crawl site" (katana + gau, this host
+only, depth 3, rate-limited), `approved_hosts.txt` warning), Targets
 (Hyatt, scope NOT verified), Findings (5 qualification checks, severity
 separate from bounty), Reports (draft + copy, never auto-submits), Tools
 (subfinder / httpx / nuclei with the Termux paths), Settings (strict
 verified-scope-only).
-
-## Termux — run recon inside the app (APK only)
-
-The APK connects to Termux on the phone and runs the recon tools from
-inside QCS. The website cannot do this — a browser page cannot run
-Termux commands, so on the website the Run buttons say so and point
-at the APK.
-
-- Recon tab: Run discover / Run scan in Termux, or Open live in Termux.
-  Tools tab: subfinder / httpx / nuclei checks. Output comes back into
-  the Recon run log, and can be saved as evidence on a finding.
-- Safety: nothing runs until scope is marked verified in Targets, the
-  exact hostname is on the Approved hosts list, and you confirm the
-  exact command shown. Only five fixed commands exist; no auto-exploit,
-  no auto-submit. Hyatt scope is NOT verified by default.
-- One-time setup on the phone: in Termux run
-  `echo 'allow-external-apps=true' >> ~/.termux/termux.properties`
-  then `termux-reload-settings`; grant QCS the permission in
-  Settings > Apps > QCS > Permissions > Additional permissions.
-  Termux 0.109+ is needed to get results back. Termux:API is not needed.
 
 ## Install the APK
 
