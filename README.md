@@ -6,7 +6,7 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 1.1.0 (versionCode 2)
+- Version: 1.2.0 (versionCode 3)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)

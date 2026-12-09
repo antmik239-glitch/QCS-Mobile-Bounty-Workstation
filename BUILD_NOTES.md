@@ -108,3 +108,32 @@ Note: the key from the first installed version is lost, so the first install of 
   extra, logging all keys to logcat), background-service start on
   Android 12+, and whether recon.sh exists at ./recon.sh or
   ~/QCS-Bounty/modules/recon.sh (the app reports a clear error if not).
+
+## v1.2.0 — One-tap flow (2026-12-09)
+
+- Home and Recon now have ONE big button: "Run check" for the current target
+  (default www.hyatt.com). One tap checks the scope gate, then runs discover
+  in Termux. After discover results, ONE big button appears: "Check for
+  vulnerabilities" (httpx + nuclei, rate-limited, approved hosts only).
+- Results are in plain English, e.g. "Found 3 subdomains.", "Site is live but
+  blocked us (403) — not a vulnerability.", "Nothing flagged by the quick
+  check." The full Termux run log is still shown underneath.
+- Gate stays fail-closed: no run unless scope is verified AND the domain is
+  on Approved hosts. If blocked, the app says so in plain English and shows
+  ONE "Fix this" tap (you confirm you checked the policy; it marks scope
+  verified and adds the exact host to Approved hosts).
+- Removed: separate Run discover / Run scan / Open live links and the three
+  separate Tools run buttons. Targets, Findings, Reports, Tools, Settings
+  tabs still work; the main path no longer needs them.
+- UI bugs fixed: (a) content now scrolls clear of the oval nav bar (190px +
+  safe-area bottom padding); (b) QCL. logo uses safe-area-inset-top, and
+  all views now start below it; (c) tiny Android stays at the very bottom
+  edge behind content (z-index 0), never over text.
+- All localStorage keys unchanged (qcs:notes, qcs:approvedHosts,
+  qcs:scopeVerified, etc.), so saved data survives the update.
+- Termux bridge unchanged: same QCS.termuxRun, same gateOk, same confirm
+  dialog showing the exact command. No auto-exploit, no auto-submit.
+- Verified in headless Chromium: JS clean, big buttons render and are
+  tappable, discover → "Found 3 subdomains." + scan button appears,
+  scan 403 → plain-English 403 message, gate blocked → plain-English
+  block + Fix link. Phone-side run NOT verified — Ant must test it.

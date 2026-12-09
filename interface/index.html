@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
   html, body { height:100%; overflow:hidden; }
   body {
     font-family:'Inter','SamsungOne',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
@@ -28,10 +29,10 @@
 
 
   /* ---------- QCL logo, top corner, plain black, no backdrop ---------- */
-  .corner-logo { position:fixed; top:14px; left:20px; z-index:5; font-size:15px; font-weight:700; letter-spacing:.28em; color:#111; cursor:pointer; }
+  .corner-logo { position:fixed; top:calc(14px + env(safe-area-inset-top, 0px)); left:20px; z-index:5; font-size:15px; font-weight:700; letter-spacing:.28em; color:#111; cursor:pointer; }
   .corner-logo b { color:#111; font-weight:700; }
   /* ---------- tiny Android robot, running across the very bottom, small & slow ---------- */
-  .android-run { position:fixed; left:-60px; bottom:2px; width:34px; height:23px; z-index:1; pointer-events:none; animation:androidRun 38s linear infinite; }
+  .android-run { position:fixed; left:-60px; bottom:0; width:34px; height:23px; z-index:0; pointer-events:none; animation:androidRun 38s linear infinite; }
   @keyframes androidRun { from { transform:translateX(0); } to { transform:translateX(110vw); } }
 
 
@@ -60,11 +61,11 @@
   .psub, .notes-sub { line-height:1.65; }
 
   /* ---------- layout: floating text only, no boxes ---------- */
-  .screen { position:fixed; inset:0; display:flex; flex-direction:column; }
-  .view { flex:1; overflow-y:auto; padding:24px 28px 130px; display:none; scrollbar-width:none; }
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; z-index:1; }
+  .view { flex:1; overflow-y:auto; padding:calc(56px + env(safe-area-inset-top, 0px)) 28px calc(190px + env(safe-area-inset-bottom, 0px)); display:none; scrollbar-width:none; }
   .view::-webkit-scrollbar { display:none; }
   .view.active { display:block; }
-  .view.home { display:none; align-items:center; justify-content:center; text-align:center; padding-top:64px; }
+  .view.home { display:none; align-items:center; justify-content:center; text-align:center; padding-top:calc(64px + env(safe-area-inset-top, 0px)); }
   .view.home.active { display:flex; }
   .wrap { width:100%; max-width:340px; margin:0 auto; }
   .home .wrap { max-width:320px; }
@@ -107,6 +108,16 @@
   .toolrow { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
   .toolrow .mono { font-size:12px; color:#444; text-align:right; word-break:break-all; }
   .foot-note { margin-top:26px; font-size:12px; color:#666; line-height:1.6; }
+
+  /* ---------- one-tap: one big black-text button, nothing else to decide ---------- */
+  .bigbtn { display:block; width:100%; margin-top:22px; padding:18px 16px; background:#fff; color:#111; border:2px solid #111; border-radius:999px; font:inherit; font-size:17px; font-weight:700; text-align:center; cursor:pointer; box-shadow:0 10px 24px rgba(0,0,0,.18); }
+  .bigbtn:active { transform:translateY(1px); box-shadow:0 6px 14px rgba(0,0,0,.18); }
+  .bigbtn[hidden] { display:none; }
+  .bigbtn.secondary { box-shadow:0 6px 14px rgba(0,0,0,.12); }
+  .plain-result { margin-top:18px; font-size:17px; font-weight:700; line-height:1.5; color:#111; }
+  .plain-result-sub { margin-top:6px; font-size:13px; line-height:1.55; color:#333; }
+  .target-line { margin-top:10px; font-size:13px; color:#333; }
+  .target-line b { color:#111; }
 
   /* ---------- bottom category bar — movable oval, floating 3D, the only bar ---------- */
   nav {
@@ -151,6 +162,12 @@
       <div class="eyebrow">Current bounty</div>
       <div class="notes-title">Hyatt</div>
       <p class="notes-sub">HackerOne program — notes for this bounty, nothing else.</p>
+      <p class="target-line">Target: <b id="homeTarget">www.hyatt.com</b></p>
+      <button class="bigbtn" id="btnRunCheck" onclick="oneTapCheck()">Run check</button>
+      <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
+      <p class="plain-result" id="homeResult"></p>
+      <p class="plain-result-sub" id="homeResultSub"></p>
+      <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <ul class="note-list" id="noteList"></ul>
       <span class="add-note" onclick="addNote()">+ Add note</span>
       <p class="quote">“Think like an attacker, not a scanner.”</p>
@@ -163,18 +180,17 @@
       <h1 class="ptitle">Recon</h1>
       <p class="psub">Automated recon, manual investigation. A scanner hit is only a lead — never a confirmed finding.</p>
       <p class="psub" id="termuxState">Termux: checking…</p>
-      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="www.hyatt.com"></div>
+      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="www.hyatt.com" onchange="syncHomeTarget()"></div>
       <p class="psub" id="scopeGate"></p>
-      <span class="linklike" id="scopeToggle" onclick="toggleScope()">I checked the Hyatt policy — mark scope verified</span>
-      <p class="cmd"><code>./recon.sh discover &lt;domain&gt;</code><br><code>./recon.sh scan &lt;domain&gt;</code></p>
-      <span class="linklike" onclick="runRecon('discover')">Run discover in Termux</span><br>
-      <span class="linklike" onclick="runRecon('scan')">Run scan in Termux</span><br>
-      <span class="linklike" onclick="runReconForeground()">Open live in Termux</span>
-      <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it. Scan needs a manually reviewed approved_hosts.txt and your confirmation first.</p>
-      <p class="foot-note">Run log — output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
+      <button class="bigbtn" id="btnRunCheck2" onclick="oneTapCheck()">Run check</button>
+      <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
+      <p class="plain-result" id="plainResult"></p>
+      <p class="plain-result-sub" id="plainResultSub"></p>
+      <span class="linklike" id="gateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
+      <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it.</p>
+      <p class="foot-note">Run log — full output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
       <pre id="runLog" class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px"></pre>
       <span class="linklike" onclick="saveOutputAsEvidence()">Save last output as evidence</span>
-      <ol class="steps" id="reconSteps"></ol>
     </div>
   </section>
 
@@ -225,9 +241,7 @@
       <h1 class="ptitle">Tools</h1>
       <p class="psub">Confirmed in Termux. Nothing here installs or runs on its own.</p>
       <ul class="plain" id="toolList"></ul>
-      <span class="linklike" onclick="runTool('subfinder')">Run subfinder check in Termux</span><br>
-      <span class="linklike" onclick="runTool('httpx')">Run httpx check in Termux</span><br>
-      <span class="linklike" onclick="runTool('nuclei')">Run nuclei check in Termux</span>
+      <p class="psub">To run a check, go back Home and tap <b>Run check</b> — that is the only button you need.</p>
       <p class="psub">Tools run in the APK only, on an approved host, after scope is verified. Nuclei is rate-limited and uses a limited template set (cve, exposure, misconfig) — it is still an active check, so only run it on a verified in-scope host.</p>
       <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>dnsx · katana · gau · anew · jq · gf · interactsh-client</p>
     </div>
@@ -251,7 +265,7 @@
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.1.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.2.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -281,6 +295,7 @@ let findings = store.get('findings', []);
 let approvedHosts = store.get('approvedHosts', []);
 let scopeVerified = store.get('scopeVerified', false);
 let lastTermux = store.get('termuxLog', null);
+let discoverDone = store.get('discoverDone', false);
 const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
   if (kind === 'discover') return './recon.sh discover ' + domain;
@@ -311,8 +326,83 @@ function runInTermux(kind, domain, background){
   logTermux(kind, domain, 'Sent to Termux (id ' + r.executionId + ')' + (background ? ' — output returns here when it finishes.' : ' — opening the live session in Termux.'));
 }
 function runRecon(kind){ runInTermux(kind, currentDomain(), true); }
-function runReconForeground(){ runInTermux('discover', currentDomain(), false); }
 function runTool(tool){ runInTermux(tool, currentDomain(), true); }
+
+/* ---------- one-tap flow ---------- */
+function syncHomeTarget(){ const el = $('homeTarget'); if (el) el.textContent = currentDomain(); }
+function setPlainResult(main, sub){
+  ['homeResult','plainResult'].forEach(id => { const el = $(id); if (el) el.textContent = main; });
+  ['homeResultSub','plainResultSub'].forEach(id => { const el = $(id); if (el) el.textContent = sub || ''; });
+}
+function showGateFix(show){
+  ['homeGateFix','gateFix'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function showScanBtn(show){
+  ['btnScan','btnScan2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function gateBlockReason(domain){
+  if (!scopeVerified) return 'Scope is not verified yet.';
+  if (!approvedHosts.map(h => h.toLowerCase()).includes(domain)) return 'This host is not on your Approved hosts list yet.';
+  return null;
+}
+function fixGate(){
+  const domain = currentDomain();
+  if (!confirm('You checked the Hyatt HackerOne policy and this exact host (' + domain + ') is in scope?')) return;
+  scopeVerified = true; store.set('scopeVerified', scopeVerified);
+  if (!approvedHosts.map(h => h.toLowerCase()).includes(domain)) { approvedHosts.push(domain); store.set('approvedHosts', approvedHosts); }
+  renderScopeGate(); renderApproved(); showGateFix(false);
+  setPlainResult('Fixed. Tap Run check to start.', '');
+}
+function oneTapCheck(){
+  const domain = currentDomain(); syncHomeTarget();
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then tap Run check again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Run check there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  setPlainResult('Running check on ' + domain + '…', 'This can take about 30 seconds. Results show here.');
+  runInTermux('discover', domain, true);
+}
+function oneTapScan(){
+  const domain = currentDomain();
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Check for vulnerabilities there.'); return; }
+  showGateFix(false);
+  setPlainResult('Checking ' + domain + ' for vulnerabilities…', 'Rate-limited, approved host only. Results show here.');
+  runInTermux('scan', domain, true);
+}
+function interpretResult(res){
+  const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
+  const label = (res.label || '').toLowerCase();
+  const isScan = label.indexOf('scan') === 0;
+  if (res.exitCode === -1 || /QCS_ERROR|not found|Missing tool/i.test(out)) {
+    setPlainResult('Run didn’t finish.', 'Termux said: ' + out.split('\n').filter(l => l.trim()).slice(-1)[0].slice(0, 140));
+    return;
+  }
+  if (isScan) {
+    const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
+    if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
+    if (hits.length) { setPlainResult('Found ' + hits.length + ' possible issue' + (hits.length > 1 ? 's' : '') + ' — check each one by hand.', hits.slice(0, 3).join('\n')); return; }
+    setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.');
+    return;
+  }
+  // discover
+  let n = null;
+  const m = out.match(/Found (\d+) subdomains?/i);
+  if (m) n = parseInt(m[1], 10);
+  else {
+    const domain = currentDomain();
+    const hosts = out.split('\n').map(l => l.trim()).filter(l => l && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(l) && l.toLowerCase().endsWith(domain));
+    n = new Set(hosts).size;
+  }
+  if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
+  if (n > 0) {
+    setPlainResult('Found ' + n + ' subdomain' + (n > 1 ? 's' : '') + '.', 'Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site.');
+    discoverDone = true; store.set('discoverDone', true); showScanBtn(true);
+  } else {
+    setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');
+  }
+}
 function logTermux(kind, domain, text){
   const line = '[' + new Date().toLocaleTimeString() + '] ' + kind + ' ' + domain + ' — ' + text + '\n';
   const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + line;
@@ -324,6 +414,7 @@ window.__qcsTermuxResult = function(res){
     const head = '[' + (res.label || 'termux') + '] exit ' + res.exitCode + (res.err && res.err !== -1 ? ' — Termux error: ' + (res.errmsg || res.err) : '') + '\n';
     const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + head + out + '\n';
     if (res.stdoutOriginalLength) logTermux('note', '', 'Output was truncated by Termux (original length ' + res.stdoutOriginalLength + '). Full results are in Termux under recon_<domain>/');
+    interpretResult(res);
   } catch(e){}
 };
 function saveOutputAsEvidence(){
@@ -493,7 +584,8 @@ function clearData(){
     location.reload();
   }
 }
-$('reconSteps').innerHTML = [
+const _reconStepsEl = $('reconSteps');
+if (_reconStepsEl) _reconStepsEl.innerHTML = [
   'Program selection and policy review',
   'Scope verification — approved hosts only',
   'Reconnaissance — subdomains, DNS, live hosts',
@@ -512,6 +604,7 @@ $('toolList').innerHTML = [
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult();
+syncHomeTarget(); if (discoverDone) showScanBtn(true);
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
 </script>
