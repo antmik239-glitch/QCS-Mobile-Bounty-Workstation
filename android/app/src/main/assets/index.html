@@ -15,16 +15,26 @@
     color:#111; background:#ffffff;
   }
   /* ---------- WHOLE PAGE WHITE — clean, no art ---------- */
-  /* ---------- Subtle frame shadow around the WHOLE screen — barely noticeable ---------- */
+  /* ---------- Deep frame shadow — Apple-style layered depth, still subtle ---------- */
+  /* Outer vignette: soft darkening at the edges so the white page reads as a
+     floating card. Inset rings: a hairline edge + two soft inner shadows that
+     give the frame real depth without staring at it. */
   .vignette {
-    position:fixed; inset:0; pointer-events:none;
+    position:fixed; inset:0; pointer-events:none; z-index:2;
     background:
-      linear-gradient(90deg, rgba(0,0,0,.10), rgba(0,0,0,0) 5%, rgba(0,0,0,0) 95%, rgba(0,0,0,.10)),
-      linear-gradient(180deg, rgba(0,0,0,.10), rgba(0,0,0,0) 5%, rgba(0,0,0,0) 95%, rgba(0,0,0,.10));
+      linear-gradient(90deg, rgba(0,0,0,.16), rgba(0,0,0,0) 7%, rgba(0,0,0,0) 93%, rgba(0,0,0,.16)),
+      linear-gradient(180deg, rgba(0,0,0,.14), rgba(0,0,0,0) 7%, rgba(0,0,0,0) 93%, rgba(0,0,0,.14)),
+      radial-gradient(120% 120% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,.05) 100%);
     box-shadow:
-      inset 0 0 0 1px rgba(0,0,0,.05),
-      inset 0 0 22px rgba(0,0,0,.07),
-      inset 0 0 56px rgba(0,0,0,.035);
+      inset 0 0 0 1px rgba(0,0,0,.06),
+      inset 0 0 18px rgba(0,0,0,.08),
+      inset 0 0 48px rgba(0,0,0,.06),
+      inset 0 0 110px rgba(0,0,0,.045);
+  }
+  .vignette::after {
+    content:''; position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 12%, rgba(255,255,255,0) 88%, rgba(0,0,0,.03));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.7), inset 0 -1px 0 rgba(0,0,0,.04);
   }
 
 
@@ -37,7 +47,7 @@
 
 
   /* ---------- modern & immersive: soft depth, smooth motion, no clutter ---------- */
-  body { background:radial-gradient(130% 100% at 50% 0%, #ffffff 55%, #f6f6f7 100%); }
+  body { background:radial-gradient(130% 100% at 50% 0%, #ffffff 52%, #f4f4f5 88%, #ececed 100%); }
   .view { animation:viewIn .45s ease both; }
   .view.active { animation:viewIn .45s ease both; }
   @keyframes viewIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
@@ -113,10 +123,14 @@
   .explain-h { margin-top:16px; font-size:12px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:#111; }
 
   /* ---------- one-tap: one big black-text button, nothing else to decide ---------- */
-  .bigbtn { display:block; width:100%; margin-top:22px; padding:18px 16px; background:#fff; color:#111; border:2px solid #111; border-radius:999px; font:inherit; font-size:17px; font-weight:700; text-align:center; cursor:pointer; box-shadow:0 10px 24px rgba(0,0,0,.18); }
-  .bigbtn:active { transform:translateY(1px); box-shadow:0 6px 14px rgba(0,0,0,.18); }
+  /* Layered Apple-style depth: tight contact shadow + soft lift + long ambient
+     falloff, with a top highlight so the pill reads as a floating surface.
+     Press: sinks slightly, shadow tightens. */
+  .bigbtn { display:block; width:100%; margin-top:22px; padding:18px 16px; background:#fff; color:#111; border:2px solid #111; border-radius:999px; font:inherit; font-size:17px; font-weight:700; text-align:center; cursor:pointer; transition:transform .18s ease, box-shadow .18s ease; box-shadow:0 1px 2px rgba(0,0,0,.10), 0 8px 18px rgba(0,0,0,.14), 0 20px 42px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(0,0,0,.04); }
+  .bigbtn:hover { transform:translateY(-1px); box-shadow:0 1px 2px rgba(0,0,0,.10), 0 10px 22px rgba(0,0,0,.16), 0 26px 50px rgba(0,0,0,.14), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(0,0,0,.04); }
+  .bigbtn:active { transform:translateY(1px); box-shadow:0 1px 3px rgba(0,0,0,.14), 0 5px 12px rgba(0,0,0,.16), 0 12px 26px rgba(0,0,0,.10), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(0,0,0,.04); }
   .bigbtn[hidden] { display:none; }
-  .bigbtn.secondary { box-shadow:0 6px 14px rgba(0,0,0,.12); }
+  .bigbtn.secondary { box-shadow:0 1px 2px rgba(0,0,0,.08), 0 5px 12px rgba(0,0,0,.10), 0 14px 30px rgba(0,0,0,.09), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(0,0,0,.03); }
   .plain-result { margin-top:18px; font-size:17px; font-weight:700; line-height:1.5; color:#111; }
   .plain-result-sub { margin-top:6px; font-size:13px; line-height:1.55; color:#333; }
   .target-line { margin-top:10px; font-size:13px; color:#333; }
@@ -125,19 +139,22 @@
   /* ---------- bottom category bar — movable oval, floating 3D, the only bar ---------- */
   nav {
     position:fixed; left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom)); z-index:10;
-    display:flex; background:rgba(255,255,255,.92);
-    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
-    border:1px solid rgba(255,255,255,.70);
+    display:flex; background:rgba(255,255,255,.78);
+    -webkit-backdrop-filter:blur(22px) saturate(1.5); backdrop-filter:blur(22px) saturate(1.5);
+    border:1px solid rgba(255,255,255,.85);
     border-radius:999px;
+    /* Frosted-glass depth: contact shadow + lift + long ambient falloff,
+       top highlight and bottom shade inside the pill. */
     box-shadow:
-      0 16px 30px rgba(0,0,0,.45),
-      0 5px 12px rgba(0,0,0,.30),
+      0 2px 6px rgba(0,0,0,.12),
+      0 12px 26px rgba(0,0,0,.22),
+      0 28px 56px rgba(0,0,0,.18),
       inset 0 1px 0 rgba(255,255,255,.95),
-      inset 0 -2px 4px rgba(0,0,0,.06);
+      inset 0 -1px 0 rgba(0,0,0,.05);
     padding:10px 6px 12px;
     cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
   }
-  nav.dragging { cursor:grabbing; }
+  nav.dragging { cursor:grabbing; box-shadow:0 4px 10px rgba(0,0,0,.14), 0 18px 36px rgba(0,0,0,.28), 0 36px 72px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(0,0,0,.05); }
   nav::before {
     content:''; position:absolute; top:5px; left:50%; transform:translateX(-50%);
     width:28px; height:3px; border-radius:99px; background:rgba(0,0,0,.18);
@@ -323,7 +340,7 @@ ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.7.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.8.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>

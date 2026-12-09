@@ -1,5 +1,29 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v1.8.0 — visual depth upgrade (2026-12-09)
+
+- Visual only, no functionality changed: one-tap Run check, Check for
+  vulnerabilities, Crawl site, dnsx/anew, nuclei update, finding
+  explainer, run history, Termux bridge, fail-closed gate and all
+  localStorage keys are exactly as in v1.7.0.
+- Frame shadow deepened: layered Apple-style vignette (edge gradients
+  0.16 + radial falloff + four inset rings) plus a top highlight /
+  bottom shade overlay, so the white page reads as a floating card.
+  Body background deepened slightly at the edges (#f4f4f5 / #ececed).
+- Big buttons: layered shadows (contact + lift + long ambient falloff,
+  top highlight, bottom shade), slight lift on hover, sink on press.
+- Oval nav bar: frosted glass deepened — blur 22px + saturate 1.5,
+  background 0.78 opacity, layered lift/ambient shadows, stronger
+  shadow while dragging.
+- Still all black text on white/near-white, no new colors, art,
+  sections, text or layout moves. Content still scrolls clear of the
+  nav bar, QCL. not clipped, tiny Android not over text.
+- Verified in headless Chromium (screenshots-v18): home + recon render
+  the depth visibly but subtly, JS clean (only error is the sandbox
+  proxy blocking the Google Fonts fetch — not app code). APK v1.8.0
+  (versionCode 9), apksigner verify passes. Phone-side appearance NOT
+  verified — Ant must see it on his phone.
+
 ## v1.7.0 — run history (Batch 4 of 4, 2026-12-09)
 
 - New "Run history" section in Recon, under the run log: every run that
