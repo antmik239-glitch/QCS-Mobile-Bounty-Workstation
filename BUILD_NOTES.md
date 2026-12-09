@@ -169,6 +169,41 @@ Note: the key from the first installed version is lost, so the first install of 
   Phone-side crawl NOT verified — Ant must install katana/gau and tap
   Crawl site on his phone.
 
+## v1.5.0 — nuclei templates update (Batch 2 of 4, 2026-12-09)
+
+- New one-tap action: "Update scanner checks" — a big button in Tools
+  and an "Update scanner checks" link in Recon. One tap runs
+  `nuclei -update-templates` in Termux: it refreshes nuclei's own
+  template library so later scans use the newest checks.
+- No target host is involved, so this action needs no scope gate and no
+  approved host — verified in the browser test that it still sends with
+  scope unverified and no approved hosts. It still runs only in Termux
+  via the QCS bridge, only on Ant's tap, and only after he confirms the
+  exact command (`nuclei -update-templates`) in the dialog. No
+  auto-exploit, no auto-submit, nothing touches any website.
+- Under the hood (MainActivity.java, new fixed "update-templates"
+  template — the seventh): nuclei is resolved from PATH or
+  ~/go/bin/nuclei; if it is missing, Termux reports "QCS_ERROR: Missing
+  tool: nuclei…" and exits 2, and the app says "Couldn't update —
+  nuclei isn't installed yet." in plain English. Java's termuxRun skips
+  the scope/approved-host checks for this kind only; every other kind
+  is still gated exactly as before.
+- Results in plain English, e.g. "Scanner checks updated. Nuclei
+  downloaded the latest checks. Your next scan uses the new ones." A
+  failed update says "Update didn't finish." plus Termux's last line.
+  The result shows in Tools (new toolsResult lines) and in Recon/Home
+  as before. All localStorage keys unchanged, so saved data survives
+  the update.
+- Verified in headless Chromium with a stubbed Termux bridge: JS clean,
+  Tools button + Recon link both send kind=update-templates with no
+  host, confirm dialog shows the exact command, success parses to
+  "Scanner checks updated.", missing-nuclei result shows the
+  plain-English install message, generic failure shows "Update didn't
+  finish.", and the no-gate case sends with scope unverified. APK
+  v1.5.0 (versionCode 6), apksigner verify passes (v2 + v3).
+  Phone-side update NOT verified — Ant must tap Update scanner checks
+  on his phone.
+
 ## v1.4.0 — dnsx + anew in discover (Batch 1 of 4, 2026-12-09)
 
 - Discover ("Run check") now returns only live, deduped hosts. Under the

@@ -60,10 +60,15 @@ import java.util.regex.Pattern;
  * SAFETY — enforced in Java as well as in the web UI, fail-closed:
  *   - Only exact hostnames on the approved list may be used, and only
  *     when scopeVerified is true. Discovered hostnames are never enough.
- *   - Only six fixed command templates exist (discover / scan /
- *     subfinder / httpx / nuclei / crawl). The domain is validated against
- *     ^[A-Za-z0-9.-]+$ and against the approved list; no other text
- *     from the UI ever reaches a shell.
+ *   - Only seven fixed command templates exist (discover / scan /
+ *     subfinder / httpx / nuclei / crawl / update-templates). The domain
+ *     is validated against ^[A-Za-z0-9.-]+$ and against the approved
+ *     list; no other text from the UI ever reaches a shell.
+ *     update-templates is the one exception to the host gate: it touches
+ *     no host at all — it only refreshes nuclei's own template library
+ *     (nuclei -update-templates) — so it needs no scope check and no
+ *     approved host. It still runs only in Termux, only after the user
+ *     taps and confirms the exact command in the app first.
  *   - Nothing runs without the user tapping Run and confirming the
  *     exact command in the app first.
  *   - No auto-exploit, no auto-submit, no destructive commands.
@@ -374,10 +379,12 @@ public class MainActivity extends Activity {
         /**
          * Run one whitelisted recon command in Termux.
          *
-         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | update-templates
          * @param domain      exact hostname, must be on approvedHosts
+         *                    (ignored for update-templates — it touches no host)
          * @param approvedJson JSON array of approved exact hostnames
          * @param scopeVerified true only if the user confirmed the policy
+         *                    (not needed for update-templates — no host)
          * @param background  true = run in background, result returns to
          *                    this app; false = open the live Termux session
          * @return JSON string: {ok, error?, executionId?, command?}
@@ -387,29 +394,42 @@ public class MainActivity extends Activity {
                                 boolean scopeVerified, boolean background) {
             try {
                 JSONObject res = new JSONObject();
-                if (!scopeVerified) {
-                    return denied(res, "Scope is NOT verified. Read the HackerOne "
-                            + "policy and mark the target verified in the app first.");
-                }
-                if (kind == null || domain == null) {
-                    return denied(res, "Missing command or domain.");
+                if (kind == null) {
+                    return denied(res, "Missing command.");
                 }
                 kind = kind.trim();
-                domain = domain.trim().toLowerCase();
-                if (!HOSTNAME.matcher(domain).matches()) {
-                    return denied(res, "Not a valid exact hostname: " + domain);
-                }
-                JSONArray approved = new JSONArray(approvedJson == null ? "[]" : approvedJson);
-                boolean onList = false;
-                for (int i = 0; i < approved.length(); i++) {
-                    if (domain.equalsIgnoreCase(approved.optString(i, "").trim())) {
-                        onList = true;
-                        break;
+                // update-templates touches no host: it only refreshes
+                // nuclei's own template library, so there is no scope
+                // check and no approved-host check for this kind.
+                // Termux-installed + permission checks and the in-app
+                // confirm dialog still apply, same as every other run.
+                boolean noHost = "update-templates".equals(kind);
+                if (!noHost) {
+                    if (!scopeVerified) {
+                        return denied(res, "Scope is NOT verified. Read the HackerOne "
+                                + "policy and mark the target verified in the app first.");
                     }
-                }
-                if (!onList) {
-                    return denied(res, "Hostname is not on your approved list: " + domain
-                            + ". Add only exact hostnames from the official policy.");
+                    if (domain == null) {
+                        return denied(res, "Missing command or domain.");
+                    }
+                    domain = domain.trim().toLowerCase();
+                    if (!HOSTNAME.matcher(domain).matches()) {
+                        return denied(res, "Not a valid exact hostname: " + domain);
+                    }
+                    JSONArray approved = new JSONArray(approvedJson == null ? "[]" : approvedJson);
+                    boolean onList = false;
+                    for (int i = 0; i < approved.length(); i++) {
+                        if (domain.equalsIgnoreCase(approved.optString(i, "").trim())) {
+                            onList = true;
+                            break;
+                        }
+                    }
+                    if (!onList) {
+                        return denied(res, "Hostname is not on your approved list: " + domain
+                                + ". Add only exact hostnames from the official policy.");
+                    }
+                } else {
+                    domain = "";
                 }
                 String script = buildScript(kind, domain);
                 if (script == null) {
@@ -429,7 +449,9 @@ public class MainActivity extends Activity {
                 Intent resultIntent = new Intent(MainActivity.this, MainActivity.class);
                 resultIntent.setAction(RESULT_ACTION);
                 resultIntent.putExtra("execution_id", executionId);
-                resultIntent.putExtra("label", kind + " " + domain);
+                // No host for update-templates, so the label is just the kind.
+                String runLabel = domain.isEmpty() ? kind : kind + " " + domain;
+                resultIntent.putExtra("label", runLabel);
                 resultIntent.putExtra("kind", kind);
                 int flags = PendingIntent.FLAG_ONE_SHOT;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -448,7 +470,7 @@ public class MainActivity extends Activity {
                 intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", background);
                 intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
                 intent.putExtra("com.termux.RUN_COMMAND_LABEL",
-                        "QCS: " + kind + " " + domain);
+                        "QCS: " + runLabel);
                 intent.putExtra("com.termux.RUN_COMMAND_DESCRIPTION",
                         "QCS Mobile Bounty Workstation — approved host only, "
                                 + "rate-limited, non-destructive.");
@@ -544,6 +566,15 @@ public class MainActivity extends Activity {
                             + " -d 3 -jc -rl 5 -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
                             + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
                             + " 2>/dev/null | grep -F " + domain + " | tee crawl_" + domain + "/gau.txt | head -n 200; fi";
+                case "update-templates":
+                    // No host, no recon.sh: refresh nuclei's own template
+                    // library only. If nuclei is missing, report it clearly
+                    // and run nothing — the app tells the user it couldn't
+                    // update because nuclei isn't installed yet.
+                    return "NU=$(command -v nuclei || echo " + NUCLEI + "); "
+                            + "if [ ! -x \"$NU\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: nuclei. In Termux run: go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest'; exit 2; fi; "
+                            + "\"$NU\" -update-templates";
                 default:
                     return null;
             }

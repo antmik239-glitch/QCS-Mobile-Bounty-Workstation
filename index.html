@@ -191,6 +191,7 @@
       <ul class="plain" id="crawlList" hidden></ul>
       <span class="linklike" id="gateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it.</p>
+      <span class="linklike" onclick="runUpdateTemplates()">Update scanner checks</span>
       <p class="foot-note">Run log — full output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
       <pre id="runLog" class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px"></pre>
       <span class="linklike" onclick="saveOutputAsEvidence()">Save last output as evidence</span>
@@ -244,6 +245,10 @@
       <h1 class="ptitle">Tools</h1>
       <p class="psub">Confirmed in Termux. Nothing here installs or runs on its own.</p>
       <ul class="plain" id="toolList"></ul>
+      <p class="psub">Scanner checks — nuclei’s template library. Update it every so often so scans use the newest checks. This touches no website, so it needs no approved host — it still runs only in the APK, and still asks you to confirm the exact command first.</p>
+      <button class="bigbtn" onclick="runUpdateTemplates()">Update scanner checks</button>
+      <p class="plain-result" id="toolsResult"></p>
+      <p class="plain-result-sub" id="toolsResultSub"></p>
       <p class="psub">To run a check, go back Home and tap <b>Run check</b> — that is the only button you need.</p>
       <p class="psub">Tools run in the APK only, on an approved host, after scope is verified. Nuclei is rate-limited and uses a limited template set (cve, exposure, misconfig) — it is still an active check, so only run it on a verified in-scope host.</p>
       <p class="psub">Crawl module — install katana + gau in Termux first (paste this whole block into Termux):</p>
@@ -288,7 +293,7 @@ ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.4.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.5.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -327,6 +332,7 @@ function termuxCmd(kind, domain){
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
   if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
+  if (kind === 'update-templates') return 'nuclei -update-templates  (updates the scanner checks — no target host, touches nothing on any site)';
   return kind + ' ' + domain;
 }
 function currentDomain(){
@@ -355,8 +361,8 @@ function runTool(tool){ runInTermux(tool, currentDomain(), true); }
 /* ---------- one-tap flow ---------- */
 function syncHomeTarget(){ const el = $('homeTarget'); if (el) el.textContent = currentDomain(); }
 function setPlainResult(main, sub){
-  ['homeResult','plainResult'].forEach(id => { const el = $(id); if (el) el.textContent = main; });
-  ['homeResultSub','plainResultSub'].forEach(id => { const el = $(id); if (el) el.textContent = sub || ''; });
+  ['homeResult','plainResult','toolsResult'].forEach(id => { const el = $(id); if (el) el.textContent = main; });
+  ['homeResultSub','plainResultSub','toolsResultSub'].forEach(id => { const el = $(id); if (el) el.textContent = sub || ''; });
 }
 function showGateFix(show){
   ['homeGateFix','gateFix'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
@@ -407,6 +413,22 @@ function oneTapCrawl(){
   setPlainResult('Crawling ' + domain + '…', 'Following links and JavaScript on this host only, rate-limited. This can take a minute. Results show here.');
   runInTermux('crawl', domain, true);
 }
+/* ---------- update scanner checks: nuclei -update-templates ----------
+   No target host — it only refreshes nuclei's own template library, so
+   it needs no scope gate and no approved host. It still runs only in
+   Termux, only on Ant's tap, and only after he confirms the exact
+   command in the dialog. */
+function runUpdateTemplates(){
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Update scanner checks there. The website cannot run Termux.'); return; }
+  const cmd = termuxCmd('update-templates');
+  if (!confirm('Run this in Termux?\n\n' + cmd + '\n\nThis only updates the scanner’s own checks. It does not touch any website.')) return;
+  let r;
+  try { r = JSON.parse(QCS.termuxRun('update-templates', '', '[]', true, true)); }
+  catch(e){ alert('Could not send to Termux: ' + e); return; }
+  if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux('update-templates', '', 'BLOCKED: ' + (r.error || 'unknown')); return; }
+  setPlainResult('Updating scanner checks…', 'This can take a minute. Results show here.');
+  logTermux('update-templates', '', 'Sent to Termux (id ' + r.executionId + ') — output returns here when it finishes.');
+}
 function copyCrawlInstall(){
   const el = $('crawlInstall');
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
@@ -420,6 +442,15 @@ function copyDnsxInstall(){
 function interpretResult(res){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
+  // update-templates — no host involved, plain-English outcome only.
+  if (label.indexOf('update-templates') === 0) {
+    if (res.exitCode === -1) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    if (/QCS_ERROR|Missing tool|not found/i.test(out)) { setPlainResult('Couldn’t update — nuclei isn’t installed yet.', 'Install nuclei in Termux first (see Tools), then tap Update scanner checks again. Nothing changed.'); return; }
+    if (res.exitCode === 0) { setPlainResult('Scanner checks updated.', 'Nuclei downloaded the latest checks. Your next scan uses the new ones.'); return; }
+    const last = out.split('\n').filter(l => l.trim()).slice(-1)[0] || '';
+    setPlainResult('Update didn’t finish.', 'Termux said: ' + last.slice(0, 140));
+    return;
+  }
   const isScan = label.indexOf('scan') === 0;
   if (res.exitCode === -1 || /QCS_ERROR|not found|Missing tool/i.test(out)) {
     setPlainResult('Run didn’t finish.', 'Termux said: ' + out.split('\n').filter(l => l.trim()).slice(-1)[0].slice(0, 140));
