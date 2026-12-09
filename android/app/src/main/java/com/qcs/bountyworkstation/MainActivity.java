@@ -60,8 +60,8 @@ import java.util.regex.Pattern;
  * SAFETY — enforced in Java as well as in the web UI, fail-closed:
  *   - Only exact hostnames on the approved list may be used, and only
  *     when scopeVerified is true. Discovered hostnames are never enough.
- *   - Only seven fixed command templates exist (discover / scan /
- *     subfinder / httpx / nuclei / crawl / update-templates). The domain
+ *   - Only eight fixed command templates exist (discover / scan /
+ *     subfinder / httpx / nuclei / crawl / jsfind / update-templates). The domain
  *     is validated against ^[A-Za-z0-9.-]+$ and against the approved
  *     list; no other text from the UI ever reaches a shell.
  *     update-templates is the one exception to the host gate: it touches
@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private static final String ANEW = "/data/data/com.termux/files/home/go/bin/anew";
     private static final String KATANA = "/data/data/com.termux/files/home/go/bin/katana";
     private static final String GAU = "/data/data/com.termux/files/home/go/bin/gau";
+    private static final String AMASS = "/data/data/com.termux/files/home/go/bin/amass";
     private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
     private static final String RESULT_ACTION = "com.qcs.bountyworkstation.TERMUX_RESULT";
     private static final String PREFS = "qcs_termux";
@@ -379,7 +380,7 @@ public class MainActivity extends Activity {
         /**
          * Run one whitelisted recon command in Termux.
          *
-         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | update-templates
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | jsfind | update-templates
          * @param domain      exact hostname, must be on approvedHosts
          *                    (ignored for update-templates — it touches no host)
          * @param approvedJson JSON array of approved exact hostnames
@@ -522,26 +523,35 @@ public class MainActivity extends Activity {
                     + "else echo 'QCS_ERROR: recon.sh not found. Expected ./recon.sh or ~/QCS-Bounty/modules/recon.sh'; exit 2; fi";
             switch (kind) {
                 case "discover":
-                    // Live + deduped: recon.sh discover writes the
-                    // candidate subdomains to recon_<domain>/subdomains.txt
-                    // and prints (almost) nothing to stdout — so piping
-                    // its stdout straight into dnsx gave dnsx empty input
-                    // and the app showed nothing (bug, Dec 9). Fix: run
-                    // recon.sh first, THEN pipe the saved file through
-                    // dnsx (keeps only hosts that actually resolve) and
-                    // anew (removes duplicates). The live list is saved
-                    // to discovered_<domain>.txt (rewritten every run, so
-                    // a repeat run never shows stale hosts). If dnsx or
-                    // anew is missing, report it clearly and run nothing
-                    // — the app tells the user the run didn't finish.
+                    // Full recon, file-first (v2.0.0): three sources, merged on disk.
+                    // 1) recon.sh discover (subfinder) -> recon_<domain>/subdomains.txt
+                    // 2) amass enum -passive (multi-source) -> recon_<domain>/amass.txt,
+                    //    bounded to 180s; if amass is not installed it is skipped
+                    //    with a note, not an error — Run check still works without it.
+                    // 3) wordlist brute-force: the app writes its own list of ~100
+                    //    common subdomain names to ~/QCS-Bounty/wordlists/
+                    //    subdomains-top100.txt (no download needed) and tries each
+                    //    one with dnsx -> recon_<domain>/bruteforce.txt.
+                    // All three files are merged to recon_<domain>/all-subdomains.txt,
+                    // then read BACK FROM THE FILE through dnsx (live only) and anew
+                    // (deduped) — never from a pipe, so the v1.9.1 empty-result bug
+                    // cannot recur. The live list is saved to discovered_<domain>.txt.
                     return "DX=$(command -v dnsx || echo " + DNSX + "); "
                             + "AN=$(command -v anew || echo " + ANEW + "); "
+                            + "AM=$(command -v amass || echo " + AMASS + "); "
                             + "if [ ! -x \"$DX\" ] || [ ! -x \"$AN\" ]; then "
                             + "echo 'QCS_ERROR: Missing tool: dnsx and/or anew. In Termux run: go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest && go install github.com/tomnomnom/anew@latest'; exit 2; fi; "
                             + recon + "; \"$R\" discover " + domain + "; "
-                            + "if [ -f recon_" + domain + "/subdomains.txt ]; then "
-                            + "cat recon_" + domain + "/subdomains.txt | \"$DX\" -silent 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt; "
-                            + "else echo 'QCS_ERROR: recon.sh did not write recon_" + domain + "/subdomains.txt — subfinder found nothing or failed'; exit 2; fi";
+                            + "mkdir -p recon_" + domain + "; "
+                            + "if [ -x \"$AM\" ]; then timeout 180 \"$AM\" enum -passive -d " + domain + " -o recon_" + domain + "/amass.txt 2>/dev/null || true; else echo 'QCS_NOTE: amass not installed — skipping amass (install it from Tools for more subdomains).'; fi; "
+                            + "WL=~/QCS-Bounty/wordlists/subdomains-top100.txt; mkdir -p ~/QCS-Bounty/wordlists; "
+                            + "if [ ! -s \"$WL\" ]; then printf 'api\\nadmin\\ndev\\nstaging\\ntest\\nprod\\nbeta\\nwww\\nmail\\nsmtp\\nftp\\nblog\\nshop\\napp\\nmobile\\nm\\ncdn\\nstatic\\nassets\\nmedia\\nimg\\nvideo\\nsupport\\nhelp\\ndocs\\ninternal\\nintranet\\nvpn\\nremote\\nsecure\\nlogin\\nauth\\nsso\\noauth\\naccounts\\ndashboard\\npanel\\nconsole\\nportal\\ngateway\\nedge\\nproxy\\ncache\\nsearch\\nstatus\\nmonitor\\nmetrics\\nlogs\\ndb\\ndatabase\\nsql\\nredis\\nmongo\\nqueue\\nworker\\njobs\\ncron\\nbackup\\nfiles\\nstorage\\ncloud\\ngit\\nci\\njenkins\\nbuild\\ndeploy\\nqa\\ndemo\\nsandbox\\npreview\\nnew\\nold\\nlegacy\\nv1\\nv2\\nv3\\ngraphql\\nrest\\nws\\nsocket\\nchat\\nforum\\ncommunity\\nnews\\nevents\\ncareers\\npress\\nlegal\\npartners\\ndevelopers\\norigin\\nupload\\ndownloads\\nimages\\ncss\\njs\\nfonts\\nbackend\\nfrontend\\nweb\\nsite\\nwww2\\npay\\nbilling\\ncheckout\\ncart\\nstore\\nbooking\\nreservations\\napi2\\napi-v2\\nsecure2\\napp2\\nstaging2\\n' > \"$WL\"; fi; "
+                            + "\"$DX\" -d " + domain + " -w \"$WL\" -silent 2>/dev/null > recon_" + domain + "/bruteforce.txt || true; "
+                            + "cat recon_" + domain + "/subdomains.txt recon_" + domain + "/amass.txt recon_" + domain + "/bruteforce.txt 2>/dev/null | sort -u > recon_" + domain + "/all-subdomains.txt; "
+                            + "if [ -s recon_" + domain + "/all-subdomains.txt ]; then "
+                            + "cat recon_" + domain + "/all-subdomains.txt | \"$DX\" -silent 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt; "
+                            + "echo 'QCS_FILES: recon_" + domain + "/all-subdomains.txt recon_" + domain + "/amass.txt recon_" + domain + "/bruteforce.txt discovered_" + domain + ".txt'; "
+                            + "else echo 'QCS_ERROR: no subdomains found from any source — subfinder, amass and brute-force all came back empty'; exit 2; fi";
                 case "scan":
                     // recon.sh may ask for confirmation; answer it from stdin
                     // so a background run does not hang waiting for a TTY.
@@ -572,7 +582,52 @@ public class MainActivity extends Activity {
                             + "if [ -x \"$KA\" ]; then \"$KA\" -u https://" + domain
                             + " -d 3 -jc -rl 5 -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
                             + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
-                            + " 2>/dev/null | grep -F " + domain + " | tee crawl_" + domain + "/gau.txt | head -n 200; fi";
+                            + " 2>/dev/null | grep -F " + domain + " | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
+                            + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt';";
+                case "jsfind":
+                    // Deep JavaScript check (v2.0.0): reads the JavaScript
+                    // files the crawl already downloaded into Termux and
+                    // searches INSIDE them — file-first, never from a pipe.
+                    // 1) Take the .js URLs from the saved crawl files
+                    //    (crawl_<domain>/katana.txt + gau.txt) -> js-urls.txt.
+                    // 2) Download up to 20 of them into crawl_<domain>/js/
+                    //    (curl, 15s each) and record url -> file in
+                    //    js-files.txt.
+                    // 3) Grep inside each file for API endpoints and
+                    //    secrets, and emit one machine-readable line per
+                    //    hit: QCS_SECRET|SEV|TYPE|file:line|preview,
+                    //    QCS_API|url, QCS_JS|url. Previews are masked in
+                    //    Termux (first few characters only) — full secret
+                    //    values NEVER reach the app or its run log.
+                    // 4) The whole scan is also saved to
+                    //    crawl_<domain>/js-scan.txt, and the app reads the
+                    //    saved file back (cat) instead of trusting a pipe.
+                    // Severity: AWS keys, Bearer tokens and API keys are
+                    // HIGH; passwords / secrets / tokens in code are MEDIUM.
+                    // Everything is a lead only — a secret in code may be a
+                    // test key, a placeholder, or a real key.
+                    return "KA=$(command -v katana || echo " + KATANA + "); "
+                            + "GA=$(command -v gau || echo " + GAU + "); "
+                            + "if [ ! -x \"$KA\" ] && [ ! -x \"$GA\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: katana and gau. In Termux run: go install github.com/projectdiscovery/katana/cmd/katana@latest && go install github.com/lc/gau/v2/cmd/gau@latest'; exit 2; fi; "
+                            + "if [ ! -s crawl_" + domain + "/katana.txt ] && [ ! -s crawl_" + domain + "/gau.txt ]; then "
+                            + "echo 'QCS_ERROR: No crawl results yet — tap Crawl site first, then check JavaScript.'; exit 2; fi; "
+                            + "mkdir -p crawl_" + domain + "/js; "
+                            + "grep -h -i -E '\\.js([?#]|$)' crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt 2>/dev/null | sort -u | head -n 20 > crawl_" + domain + "/js-urls.txt; "
+                            + "if [ ! -s crawl_" + domain + "/js-urls.txt ]; then "
+                            + "echo 'QCS_ERROR: No JavaScript files in the crawl results — nothing to check.'; exit 2; fi; "
+                            + "i=0; : > crawl_" + domain + "/js-files.txt; "
+                            + "while read -r U; do i=$((i+1)); curl -sL --max-time 15 -o crawl_" + domain + "/js/$i.js \"$U\" 2>/dev/null || true; echo \"$U crawl_" + domain + "/js/$i.js\" >> crawl_" + domain + "/js-files.txt; done < crawl_" + domain + "/js-urls.txt; "
+                            + "{ while read -r U F; do echo \"QCS_JS|$U\"; done < crawl_" + domain + "/js-files.txt; "
+                            + "for F in crawl_" + domain + "/js/*.js; do [ -s \"$F\" ] || continue; B=$(basename \"$F\"); "
+                            + "grep -n -E -o 'AKIA[0-9A-Z]{16}' \"$F\" 2>/dev/null | head -n 3 | while IFS=: read -r L M; do echo \"QCS_SECRET|HIGH|aws_key|$B:$L|${M:0:8}…\"; done; "
+                            + "grep -n -E -o 'Bearer [A-Za-z0-9_.-]{20,}' \"$F\" 2>/dev/null | head -n 3 | while IFS=: read -r L M; do echo \"QCS_SECRET|HIGH|bearer_token|$B:$L|${M:0:12}…\"; done; "
+                            + "grep -n -i -E -o '(api[_-]?key|apikey)[^A-Za-z0-9_]{0,3}[:=][^A-Za-z0-9_]{0,3}[A-Za-z0-9_.-]{16,}' \"$F\" 2>/dev/null | head -n 3 | while IFS=: read -r L M; do echo \"QCS_SECRET|HIGH|api_key|$B:$L|${M:0:12}…\"; done; "
+                            + "grep -n -i -E -o '(password|passwd|secret|token)[^A-Za-z0-9_]{0,3}[:=][^A-Za-z0-9_]{0,3}[A-Za-z0-9_./+=-]{8,}' \"$F\" 2>/dev/null | head -n 3 | while IFS=: read -r L M; do echo \"QCS_SECRET|MEDIUM|secret|$B:$L|${M:0:12}…\"; done; "
+                            + "grep -n -E -o '/(api|graphql|rest|v[0-9]+)/[A-Za-z0-9/_.-]+' \"$F\" 2>/dev/null | head -n 5 | while IFS=: read -r L M; do echo \"QCS_API|$M\"; done; "
+                            + "grep -n -E -o 'https?://[A-Za-z0-9.-]+\\.[a-z]{2,}[/A-Za-z0-9._~:/?#@!$&()*+,;=%-]*' \"$F\" 2>/dev/null | head -n 5 | while IFS=: read -r L M; do echo \"QCS_API|$M\"; done; "
+                            + "done; } | sort -u | tee crawl_" + domain + "/js-scan.txt; "
+                            + "echo 'QCS_FILES: crawl_" + domain + "/js-urls.txt crawl_" + domain + "/js-files.txt crawl_" + domain + "/js-scan.txt';";
                 case "update-templates":
                     // No host, no recon.sh: refresh nuclei's own template
                     // library only. If nuclei is missing, report it clearly

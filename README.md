@@ -6,7 +6,7 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 1.9.1 (versionCode 11)
+- Version: 2.0.0 (versionCode 12)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)
@@ -27,10 +27,16 @@ report drafts save on the phone (localStorage).
   is one floating pill: Recon, Targets, Findings, Reports, Tools, Settings.
 
 Other tabs keep the same plain floating-text style: Recon (9-step workflow,
-`./recon.sh discover` / `scan` (discover now pipes through dnsx for live hosts only + anew to remove duplicates), one-tap "Crawl site" (katana + gau, this host
-only, depth 3, rate-limited), `approved_hosts.txt` warning), Targets
+`./recon.sh discover` / `scan` (discover now uses subfinder + amass +
+wordlist brute-force, then dnsx for live hosts only + anew to remove
+duplicates; Results view at the top lists live subdomains, JavaScript
+files, API routes and flagged secrets in plain English), one-tap "Crawl
+site" (katana + gau, this host only, depth 3, rate-limited), one-tap
+"Check JavaScript for secrets" (reads the crawled JS files in Termux
+and searches inside them for API endpoints and secrets — previews
+masked, leads only), `approved_hosts.txt` warning), Targets
 (Hyatt, scope NOT verified), Findings (tap any finding for a plain-English explainer — what it means, real or false positive, what to check next, plus the 5 qualification checks; "Use in report" fills the report draft), Reports (draft + copy, never auto-submits), Tools
-(subfinder / httpx / nuclei with the Termux paths), Settings (strict
+(subfinder / httpx / nuclei / dnsx / anew / katana / gau / amass with the Termux paths), Settings (strict
 verified-scope-only).
 
 ## Install the APK

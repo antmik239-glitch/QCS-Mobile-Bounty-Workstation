@@ -146,6 +146,20 @@
   .last-run-line { margin-top:10px; font-size:13px; line-height:1.55; color:#333; }
   .target-line { margin-top:10px; font-size:13px; color:#333; }
   .target-line b { color:#111; }
+  /* ---------- results view — everything found, easy to see ----------
+     Four plain lists, no boxes: Live subdomains, JavaScript files, API
+     routes, Flagged secrets. Each group taps open to show its items;
+     the summary line at the top says the counts in plain English. */
+  .res-group { margin-top:8px; }
+  .res-head { cursor:pointer; font-size:15px; font-weight:700; padding:11px 0; border-bottom:1px solid rgba(0,0,0,.14); }
+  .res-head::after { content:' ▸'; color:#999; font-weight:400; }
+  .res-group.open .res-head::after { content:' ▾'; color:#999; font-weight:400; }
+  .res-list { list-style:none; display:none; }
+  .res-group.open .res-list { display:block; }
+  .res-list li { font-size:13.5px; line-height:1.55; padding:9px 0; border-bottom:1px solid rgba(0,0,0,.08); word-break:break-word; }
+  .res-list li .mono { font-size:12px; }
+  .res-empty { color:#666; }
+  .res-detail { color:#555; font-size:13px; line-height:1.55; margin-top:4px; }
 
   /* ---------- bottom category bar — movable oval, floating 3D, the only bar ---------- */
   nav {
@@ -198,8 +212,11 @@
       <button class="bigbtn" id="btnRunCheck" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
       <button class="bigbtn secondary" id="btnCrawl" onclick="oneTapCrawl()" hidden>Crawl site</button>
+      <button class="bigbtn secondary" id="btnJsFind" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
       <p class="plain-result" id="homeResult"></p>
       <p class="plain-result-sub" id="homeResultSub"></p>
+      <p class="psub" id="homeResultsLine"></p>
+      <span class="linklike" id="homeResultsLink" onclick="go('recon')" hidden>See all results</span>
       <p class="run-timer" id="homeTimer" hidden></p>
       <div class="run-bar" id="homeBar" hidden><i></i></div>
       <p class="run-bar-note" id="homeBarNote" hidden></p>
@@ -221,8 +238,30 @@
       <button class="bigbtn" id="btnRunCheck2" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
       <button class="bigbtn secondary" id="btnCrawl2" onclick="oneTapCrawl()">Crawl site</button>
+      <button class="bigbtn secondary" id="btnJsFind2" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
+      <!-- Results — everything found, easy to see: four plain lists, no digging through the run log. -->
+      <div id="resultsView">
+        <p class="plain-result" id="resultsSummary">No results yet.</p>
+        <p class="plain-result-sub" id="resultsSub">Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, and any possible secrets — so you can see it all at a glance.</p>
+        <div class="res-group" id="resGroupSub">
+          <p class="res-head" onclick="toggleResGroup('resGroupSub')">Live subdomains (<span id="resCountSub">0</span>)</p>
+          <ul class="res-list" id="resListSub"><li class="res-empty">Nothing yet — tap Run check.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupJs">
+          <p class="res-head" onclick="toggleResGroup('resGroupJs')">JavaScript files (<span id="resCountJs">0</span>)</p>
+          <ul class="res-list" id="resListJs"><li class="res-empty">Nothing yet — tap Crawl site.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupApi">
+          <p class="res-head" onclick="toggleResGroup('resGroupApi')">API routes (<span id="resCountApi">0</span>)</p>
+          <ul class="res-list" id="resListApi"><li class="res-empty">Nothing yet — tap Crawl site.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupSecrets">
+          <p class="res-head" onclick="toggleResGroup('resGroupSecrets')">Flagged secrets (<span id="resCountSecrets">0</span>)</p>
+          <ul class="res-list" id="resListSecrets"><li class="res-empty">Nothing yet — tap Crawl site, then Check JavaScript for secrets.</li></ul>
+        </div>
+      </div>
       <p class="run-timer" id="reconTimer" hidden></p>
       <div class="run-bar" id="reconBar" hidden><i></i></div>
       <p class="run-bar-note" id="reconBarNote" hidden></p>
@@ -340,6 +379,16 @@ command -v dnsx anew
 ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <span class="linklike" onclick="copyDnsxInstall()">Copy install block</span>
       <p class="foot-note" id="dnsxInstallMsg"></p>
+      <p class="psub">More subdomains — install amass in Termux first (paste this whole block into Termux). Amass is big and slow to build, so give it a few minutes. It checks a lot of sources at once, so Run check finds more subdomains. If amass is not installed, Run check still works — it just skips the amass step.</p>
+      <pre class="mono" id="amassInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/owasp-amass/amass/v4/cmd/amass@latest
+command -v amass
+ls -l ~/go/bin/amass</pre>
+      <span class="linklike" onclick="copyAmassInstall()">Copy install block</span>
+      <p class="foot-note" id="amassInstallMsg"></p>
+      <p class="psub">Wordlist brute-force — no install needed. The app builds its own list of common subdomain names (api, admin, dev, staging…) inside Termux every time Run check runs, and tries each one with dnsx.</p>
       <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>jq · gf · interactsh-client</p>
     </div>
   </section>
@@ -362,7 +411,7 @@ ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.9.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.0.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -395,6 +444,73 @@ let lastTermux = store.get('termuxLog', null);
 let discoverDone = store.get('discoverDone', false);
 let pendingRun = null; // kind + domain of the run whose result we are waiting for
 
+/* ---------- results view — everything found, easy to see ----------
+   One object, its own localStorage key (qcs:results): live subdomains,
+   JavaScript files, API routes, flagged secrets. Every run adds to it
+   instead of replacing it, so results build up across runs; switching
+   to a different target clears it so you never see another host's
+   results. The raw run log stays underneath for reference only — the
+   results are what you read. */
+let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [] });
+let crawlDone = store.get('crawlDone', false);
+function saveResults(){ store.set('results', results); }
+function resetResultsFor(domain){
+  if (results.domain !== domain) {
+    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [] };
+    saveResults();
+  }
+}
+function mergeInto(list, items, max){
+  items.forEach(it => { if (it && list.indexOf(it) === -1) list.push(it); });
+  if (list.length > max) list.length = max;
+}
+const SECRET_EXPLAIN = {
+  'aws_key': 'A key that looks like an Amazon (AWS) access key. If it is real, it can open that company’s Amazon account — and from there, read or change a lot.',
+  'api_key': 'A key that looks like an API key. If it is real, it can call that service as the app does.',
+  'bearer_token': 'A login token that looks like a Bearer token. If it is real and still valid, it can act as a logged-in user.',
+  'password': 'A password written in the code. If it is real, it logs into whatever it belongs to.',
+  'secret': 'A secret value written in the code. It may be a real key, a test value, or a placeholder — check the file.',
+  'token': 'A token written in the code. It may be a real login token, a test value, or a placeholder — check the file.'
+};
+function secretExplain(type){ return SECRET_EXPLAIN[type] || SECRET_EXPLAIN['secret']; }
+function renderResults(){
+  const s = $('resultsSummary'), sub = $('resultsSub');
+  const nSub = results.subdomains.length, nJs = results.js.length, nApi = results.api.length, nSec = results.secrets.length;
+  const total = nSub + nJs + nApi + nSec;
+  if (s) s.textContent = total === 0
+    ? 'No results yet.'
+    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + '.';
+  if (sub) sub.textContent = total === 0
+    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, and any possible secrets — so you can see it all at a glance.'
+    : 'Tap a group below to open it. Secrets are leads only — a secret in code may be a test key, a placeholder, or a real key. Open the file in Termux and check before you call it anything. Never use a real secret to log in — report it instead.';
+  const homeLine = $('homeResultsLine');
+  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nSec + ' possible secrets.';
+  const homeLink = $('homeResultsLink'); if (homeLink) homeLink.hidden = total === 0;
+  const fill = (countId, listId, items, emptyText, itemHtml) => {
+    const c = $(countId); if (c) c.textContent = items.length;
+    const l = $(listId); if (!l) return;
+    l.innerHTML = items.length ? items.map(itemHtml).join('') : '<li class="res-empty">' + emptyText + '</li>';
+  };
+  fill('resCountSub', 'resListSub', results.subdomains, 'Nothing yet — tap Run check.',
+    h => '<li class="mono">' + esc(h) + '</li>');
+  fill('resCountJs', 'resListJs', results.js, 'Nothing yet — tap Crawl site.',
+    u => '<li class="mono" style="font-size:12px">' + esc(u) + '</li>');
+  fill('resCountApi', 'resListApi', results.api, 'Nothing yet — tap Crawl site.',
+    u => '<li class="mono" style="font-size:12px">' + esc(u) + '</li>');
+  fill('resCountSecrets', 'resListSecrets', results.secrets, 'Nothing yet — tap Crawl site, then Check JavaScript for secrets.',
+    (sec, i) => '<li><b><span class="res-sev">' + esc(sec.sev) + '</span> — ' + esc(sec.type.replace(/_/g, ' ')) + '</b><br><span class="mono" style="font-size:12px">' + esc(sec.loc) + '</span> <span style="color:#666">' + esc(sec.preview) + '</span><br><span class="res-detail">' + esc(secretExplain(sec.type)) + ' Check it by hand before you call it anything.</span><br><span class="linklike" style="margin-top:6px" onclick="saveSecretAsFinding(' + i + ')">Save as finding</span></li>');
+}
+function toggleResGroup(id){
+  const el = $(id); if (el) el.classList.toggle('open');
+}
+function saveSecretAsFinding(i){
+  const sec = results.secrets[i]; if (!sec) return;
+  findings.push({ t: 'Possible ' + sec.type.replace(/_/g, ' ') + ' in JavaScript (' + sec.loc + ')', a: currentDomain() });
+  store.set('findings', findings);
+  renderFindings();
+  alert('Saved as a finding. Check it by hand before you call it real — open the file in Termux and see if the value is real or a test/placeholder.');
+}
+
 /* ---------- run timer + estimate bar ----------
    Live elapsed timer, ticking every second, plus an estimate bar that
    fills toward the usual time for that run type. The bar is an
@@ -406,9 +522,13 @@ let pendingRun = null; // kind + domain of the run whose result we are waiting f
    blocked send never starts it. Duration is saved with the run in
    history and as the last-run line. */
 const RUN_EXPECTED = {
-  'discover': { sec: 45, label: 'about 30–60 seconds' },
+  // Discover now runs subfinder + amass (passive, up to 3 minutes) +
+  // a wordlist brute-force, then dnsx + anew — so it takes longer than
+  // the old 30–60 seconds. The bar is still an estimate only.
+  'discover': { sec: 180, label: 'about 2–4 minutes — amass checks a lot of sources' },
   'scan': { sec: 90, label: 'about 1–2 minutes' },
   'crawl': { sec: 120, label: 'about 1–3 minutes' },
+  'jsfind': { sec: 120, label: 'about 1–3 minutes' },
   'update-templates': { sec: 75, label: 'about 30 seconds to 2 minutes' }
 };
 let runTimer = null; // { kind, startedAt, expectedSec, expectedLabel, intervalId }
@@ -474,12 +594,13 @@ function renderLastRunLine(){
 }
 const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
-  if (kind === 'discover') return './recon.sh discover ' + domain + ' — then live hosts only (dnsx + anew)';
+  if (kind === 'discover') return './recon.sh discover ' + domain + ' + amass (more sources) + wordlist brute-force — then live hosts only (dnsx + anew)';
   if (kind === 'scan') return './recon.sh scan ' + domain + '  (rate-limited, approved hosts only)';
   if (kind === 'subfinder') return 'subfinder -d ' + domain + ' -silent';
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
   if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
+  if (kind === 'jsfind') return 'Search the JavaScript files from the crawl for API endpoints and secrets (this host only — reads files already saved in Termux, touches no other site)';
   if (kind === 'update-templates') return 'nuclei -update-templates  (updates the scanner checks — no target host, touches nothing on any site)';
   return kind + ' ' + domain;
 }
@@ -534,12 +655,12 @@ function fixGate(){
   setPlainResult('Fixed. Tap Run check to start.', '');
 }
 function oneTapCheck(){
-  const domain = currentDomain(); syncHomeTarget();
+  const domain = currentDomain(); syncHomeTarget(); resetResultsFor(domain);
   const blocked = gateBlockReason(domain);
   if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then tap Run check again. Nothing ran.'); showGateFix(true); return; }
   if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Run check there. The website cannot run Termux.'); return; }
   showGateFix(false);
-  setPlainResult('Running check on ' + domain + '…', 'Usually takes about 30–60 seconds. Results show here.');
+  setPlainResult('Running check on ' + domain + '…', 'Usually takes about 2–4 minutes — amass checks a lot of sources, then dnsx keeps only live hosts. Results show here.');
   runInTermux('discover', domain, true);
 }
 function oneTapScan(){
@@ -555,13 +676,32 @@ function showCrawlBtn(show){
   ['btnCrawl','btnCrawl2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
 }
 function oneTapCrawl(){
-  const domain = currentDomain();
+  const domain = currentDomain(); resetResultsFor(domain);
   const blocked = gateBlockReason(domain);
   if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
   if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Crawl site there. The website cannot run Termux.'); return; }
   showGateFix(false);
   setPlainResult('Crawling ' + domain + '…', 'Following links and JavaScript on this host only, rate-limited. This can take a minute. Results show here.');
   runInTermux('crawl', domain, true);
+}
+/* ---------- deep JavaScript check: secrets + API endpoints ----------
+   Reads the JavaScript files the crawl already downloaded into Termux
+   (crawl_<domain>/js/) and searches inside them. Full secret values
+   are NEVER shown in the app — only the kind, the file and line, and
+   the first few characters — so a real key cannot leak through the
+   run log. Everything is a lead only: a secret in code may be a test
+   key, a placeholder, or a real key. */
+function showJsFindBtn(show){
+  ['btnJsFind','btnJsFind2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function oneTapJsFind(){
+  const domain = currentDomain(); resetResultsFor(domain);
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Check JavaScript for secrets there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  setPlainResult('Checking JavaScript files for secrets…', 'Reading the files the crawl saved in Termux and searching inside them for API endpoints and secrets. This can take a minute. Results show here.');
+  runInTermux('jsfind', domain, true);
 }
 /* ---------- update scanner checks: nuclei -update-templates ----------
    No target host — it only refreshes nuclei's own template library, so
@@ -591,6 +731,11 @@ function copyDnsxInstall(){
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
   const m = $('dnsxInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
 }
+function copyAmassInstall(){
+  const el = $('amassInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('amassInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
 function interpretResult(res){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
@@ -604,7 +749,9 @@ function interpretResult(res){
     return;
   }
   const isScan = label.indexOf('scan') === 0;
-  if (res.exitCode === -1 || /QCS_ERROR|not found|Missing tool/i.test(out)) {
+  // jsfind is exempt here: its own branch below tells "Run Crawl site
+  // first" apart from a real failure, instead of the generic message.
+  if ((res.exitCode === -1 || /QCS_ERROR|not found|Missing tool/i.test(out)) && label.indexOf('jsfind') !== 0) {
     setPlainResult('Run didn’t finish.', 'Termux said: ' + out.split('\n').filter(l => l.trim()).slice(-1)[0].slice(0, 140));
     return;
   }
@@ -626,12 +773,51 @@ function interpretResult(res){
       if (list) list.hidden = true;
       return;
     }
-    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything.');
+    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything. Full lists saved in Termux under crawl_' + currentDomain() + '/.');
+    mergeInto(results.js, js, 100); mergeInto(results.api, api, 100); saveResults(); renderResults();
+    crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
     if (list) {
       const show = api.slice(0, 5).concat(js.slice(0, 3));
       list.innerHTML = show.map(u => '<li class="mono" style="font-size:12px;word-break:break-all">' + esc(u) + '</li>').join('')
         + (params.length ? '<li>Also found ' + params.length + ' URL' + (params.length > 1 ? 's' : '') + ' with parameters (?…) — worth a look.</li>' : '');
       list.hidden = show.length === 0 && params.length === 0;
+    }
+    return;
+  }
+  // jsfind — deep JavaScript check. Termux returns lines the template
+  // built from the saved files: QCS_SECRET|SEV|TYPE|file:line|preview,
+  // QCS_API|url, QCS_JS|url. Previews are already masked in Termux
+  // (first few characters only) — full secret values never reach the
+  // app. Everything here is a lead only.
+  if (label.indexOf('jsfind') === 0) {
+    const lines = out.split('\n').map(l => l.trim()).filter(l => l);
+    if (res.exitCode === -1) {
+      setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.');
+      return;
+    }
+    if (lines.some(l => /No crawl results yet|No JavaScript files/i.test(l))) {
+      setPlainResult('Run Crawl site first.', 'There are no JavaScript files saved yet to check. Tap Crawl site, wait for it to finish, then tap Check JavaScript for secrets.');
+      return;
+    }
+    if (lines.some(l => /QCS_ERROR|Missing tool/i.test(l))) {
+      setPlainResult('Run didn’t finish.', 'Termux said: ' + lines.filter(l => l.trim()).slice(-1)[0].slice(0, 140));
+      return;
+    }
+    const secrets = lines.filter(l => l.indexOf('QCS_SECRET|') === 0).map(l => {
+      const p = l.split('|');
+      return { sev: p[1] || 'MEDIUM', type: p[2] || 'secret', loc: p[3] || '', preview: p[4] || '' };
+    });
+    const jsUrls = lines.filter(l => l.indexOf('QCS_JS|') === 0).map(l => l.slice(7));
+    const apiUrls = lines.filter(l => l.indexOf('QCS_API|') === 0).map(l => l.slice(8));
+    mergeInto(results.js, jsUrls, 100); mergeInto(results.api, apiUrls, 100);
+    results.secrets = secrets.slice(0, 50); saveResults(); renderResults();
+    crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
+    const hi = secrets.filter(s => s.sev === 'HIGH').length;
+    if (secrets.length) {
+      setPlainResult('Found ' + secrets.length + ' possible secret' + (secrets.length > 1 ? 's' : '') + ' in JavaScript' + (hi ? ' — ' + hi + ' look serious' : '') + '. Check each one by hand.', 'Leads only. A secret in code may be a test key, a placeholder, or a real key — open the file in Termux and check. Never use a real secret to log in — report it instead. Full lists saved in Termux under crawl_' + currentDomain() + '/.');
+      const g = $('resGroupSecrets'); if (g) g.classList.add('open');
+    } else {
+      setPlainResult('No secrets found in the JavaScript files checked.', 'Checked ' + jsUrls.length + ' JavaScript file' + (jsUrls.length === 1 ? '' : 's') + ' and found ' + apiUrls.length + ' API route' + (apiUrls.length === 1 ? '' : 's') + ' inside them — see Results below. A clean check is not proof there is nothing there.');
     }
     return;
   }
@@ -647,7 +833,8 @@ function interpretResult(res){
   }
   if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
   if (n > 0) {
-    setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with dnsx — only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site.');
+    mergeInto(results.subdomains, hosts, 200); saveResults(); renderResults();
+    setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with subfinder + amass + wordlist, then dnsx kept only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site. Full lists saved in Termux under recon_' + domain + '/.');
     discoverDone = true; store.set('discoverDone', true); showScanBtn(true); showCrawlBtn(true);
   } else {
     setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');
@@ -742,12 +929,20 @@ const RUN_HISTORY_KEY = 'runHistory';
 const RUN_HISTORY_MAX = 20;
 function getRunHistory(){ return store.get(RUN_HISTORY_KEY, []); }
 function runKindLabel(kind){
-  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', 'update-templates':'Update scanner checks' }[kind] || kind;
+  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', 'update-templates':'Update scanner checks' }[kind] || kind;
 }
 function countResult(res, domain){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
   if (label.indexOf('update-templates') === 0) return {};
+  if (label.indexOf('jsfind') === 0) {
+    const secrets = out.split('\n').filter(l => l.indexOf('QCS_SECRET|') === 0).length;
+    const api = out.split('\n').filter(l => l.indexOf('QCS_API|') === 0).length;
+    const c = {};
+    if (secrets) c['possible secrets'] = secrets;
+    if (api) c['API routes in JS'] = api;
+    return c;
+  }
   if (label.indexOf('scan') === 0) {
     const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
     return hits.length ? { 'possible issues': hits.length } : {};
@@ -1052,12 +1247,14 @@ $('toolList').innerHTML = [
   ['dnsx','/data/data/com.termux/files/home/go/bin/dnsx'],
   ['anew','/data/data/com.termux/files/home/go/bin/anew'],
   ['katana','/data/data/com.termux/files/home/go/bin/katana'],
-  ['gau','/data/data/com.termux/files/home/go/bin/gau']
+  ['gau','/data/data/com.termux/files/home/go/bin/gau'],
+  ['amass','/data/data/com.termux/files/home/go/bin/amass']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
-renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine();
+renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
+if (crawlDone) showJsFindBtn(true);
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
 </script>

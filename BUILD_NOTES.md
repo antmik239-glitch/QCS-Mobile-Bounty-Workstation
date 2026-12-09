@@ -1,5 +1,63 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v2.0.0 — full recon upgrade (2026-12-09)
+
+- **More subdomains in Run check:** three sources, merged on disk —
+  subfinder (via recon.sh), amass enum -passive (multi-source, bounded
+  to 180s, skipped with a plain note if not installed), and a wordlist
+  brute-force (the app writes its own list of 114 common names —
+  api, admin, dev, staging… — to
+  ~/QCS-Bounty/wordlists/subdomains-top100.txt, no download needed,
+  tried with dnsx). All three files merge to
+  recon_<domain>/all-subdomains.txt, then dnsx keeps only live hosts
+  and anew removes duplicates, saved to discovered_<domain>.txt.
+  Run check now usually takes about 2–4 minutes; the timer/estimate
+  bar was updated to match.
+- **Deep JavaScript check (new button: “Check JavaScript for
+  secrets”):** after a crawl, downloads up to 20 JavaScript files
+  the crawl found into crawl_<domain>/js/ and searches inside them
+  for API endpoints and secrets — AWS keys, Bearer tokens, API keys
+  (HIGH), passwords / secrets / tokens in code (MEDIUM). Full secret
+  values NEVER reach the app: Termux masks previews to the first few
+  characters, and the app shows only the kind, file and line, and a
+  plain-English explanation. Everything is a lead only — a secret in
+  code may be a test key, a placeholder, or a real key; never use a
+  real secret to log in, report it instead. If no crawl has run yet,
+  it says so plainly (“Run Crawl site first”).
+- **Better Termux communication (file-first):** every run saves
+  everything to files in Termux (subdomains, amass, brute-force,
+  all-subdomains, discovered, katana/gau lists, js-urls, js-files,
+  js-scan) and the app reads those files back step by step — never
+  from a pipe — so the v1.9.1 empty-result bug cannot recur. Each
+  run ends by listing the files it saved (QCS_FILES).
+- **Results view (easy to see, as Ant asked):** a new section at the
+  top of Recon with a plain-English summary (“Found 3 live
+  subdomains, 2 JavaScript files, 5 API routes, 3 possible
+  secrets.”) and four tap-to-open lists — Live subdomains,
+  JavaScript files, API routes, Flagged secrets — each item showing
+  its detail; secrets show severity, kind, file:line, masked preview
+  and what it means, plus “Save as finding”. The same summary shows
+  on Home. Results build up across runs (own key `qcs:results`) and
+  clear when the target changes, so you never see another host's
+  results. The raw run log stays underneath for reference only.
+- **Tools:** amass install block added (Tools, with Copy button);
+  amass listed in the Tools list. Wordlist needs no install — the
+  app builds it in Termux.
+- Verified: shell simulation of the exact templates extracted from
+  MainActivity.java with stub tools — discover merged 117 live hosts
+  (3 subfinder + 2 amass + 114 wordlist, deduped), discover without
+  amass still works with a note, discover without dnsx/anew fails
+  clearly (QCS_ERROR, exit 2), jsfind found all four secret types +
+  API routes + JS files with previews masked and zero full secret
+  values in the output, jsfind with no crawl says “Run Crawl site
+  first”. Headless Chromium with a stubbed Termux bridge: 35/35
+  checks — gate blocks, timer/bar, discover/crawl/jsfind render the
+  clear lists, secrets group auto-opens, Save as finding works,
+  results persist after reload, no JS errors. APK v2.0.0
+  (versionCode 12), apksigner verify passes (v2 + v3). Phone-side
+  recon NOT verified — Ant must run it on his phone (and install
+  amass first for the amass step).
+
 ## v1.9.1 — discover bug fix + logo overlap fix (2026-12-09)
 
 - BUG FIX — Run check returned empty: the discover template piped
