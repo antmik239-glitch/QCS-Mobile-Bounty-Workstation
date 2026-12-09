@@ -1,5 +1,40 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v1.9.0 — run timer + estimate bar (2026-12-09)
+
+- Every run now shows a live elapsed timer ticking every second, e.g.
+  "Running… 0:42 · usually takes about 30–60 seconds." — on Home,
+  Recon and Tools, all three at once. Expected times: Run check
+  30–60s, Check for vulnerabilities 1–2 min, Crawl site 1–3 min,
+  Update scanner checks 30s–2 min.
+- Under the timer, a black-on-white bar fills toward the usual time
+  for that run type. It is an ESTIMATE only — Termux never reports
+  real progress, so no percent number is ever shown; the note under
+  the bar says "Just started.", "About halfway through the usual
+  time.", "Almost through the usual time." in plain English. If a run
+  passes its usual time the bar stays full, the timer keeps ticking,
+  and the note says "Taking longer than usual — still running. This
+  can happen on slow sites; give it a bit more time."
+- When a run finishes, the result line says how long it took, e.g.
+  "Finished in 47 seconds." The duration is saved with the run in
+  Run history (list + detail view) and as a "Last run took …" line in
+  Recon, which survives a reload (own key `qcs:lastRunDuration`).
+- The timer stops on every finish/error path (in `__qcsTermuxResult`,
+  before the result is interpreted); a gate-blocked run or a blocked
+  send never starts it. Gate, one-tap flow, Termux bridge, Java and
+  all existing localStorage keys are untouched.
+- Verified in headless Chromium with a stubbed Termux bridge (19/19
+  checks): timer ticks and mirrors Home/Recon, bar fills with no fake
+  % number, result shows "Finished in …", history entry + detail show
+  the duration, last-run line persists after reload, overrun case
+  (faked 3:20 elapsed) shows full bar + "Taking longer than usual"
+  and the timer stops cleanly on finish, update-templates times too,
+  blocked run starts no timer. JS clean (only error is the sandbox
+  proxy blocking the Google Fonts fetch — not app code). APK v1.9.0
+  (versionCode 10 — note: v1.8.0 was already versionCode 9, so v1.9.0
+  is 10, not 9 as the original brief said), apksigner verify passes.
+  Phone-side timing NOT verified — Ant must run something on his phone.
+
 ## v1.8.0 — visual depth upgrade (2026-12-09)
 
 - Visual only, no functionality changed: one-tap Run check, Check for

@@ -133,6 +133,12 @@
   .bigbtn.secondary { box-shadow:0 1px 2px rgba(0,0,0,.08), 0 5px 12px rgba(0,0,0,.10), 0 14px 30px rgba(0,0,0,.09), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(0,0,0,.03); }
   .plain-result { margin-top:18px; font-size:17px; font-weight:700; line-height:1.5; color:#111; }
   .plain-result-sub { margin-top:6px; font-size:13px; line-height:1.55; color:#333; }
+  /* ---------- run timer + estimate bar — black on white, no fake precision ---------- */
+  .run-timer { margin-top:12px; font-size:15px; font-weight:700; line-height:1.5; color:#111; }
+  .run-bar { margin-top:10px; height:8px; border:1px solid #111; border-radius:999px; overflow:hidden; background:#fff; }
+  .run-bar > i { display:block; height:100%; width:0%; background:#111; transition:width 1s linear; }
+  .run-bar-note { margin-top:6px; font-size:12px; line-height:1.55; color:#666; }
+  .last-run-line { margin-top:10px; font-size:13px; line-height:1.55; color:#333; }
   .target-line { margin-top:10px; font-size:13px; color:#333; }
   .target-line b { color:#111; }
 
@@ -188,6 +194,9 @@
       <button class="bigbtn secondary" id="btnCrawl" onclick="oneTapCrawl()" hidden>Crawl site</button>
       <p class="plain-result" id="homeResult"></p>
       <p class="plain-result-sub" id="homeResultSub"></p>
+      <p class="run-timer" id="homeTimer" hidden></p>
+      <div class="run-bar" id="homeBar" hidden><i></i></div>
+      <p class="run-bar-note" id="homeBarNote" hidden></p>
       <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <ul class="note-list" id="noteList"></ul>
       <span class="add-note" onclick="addNote()">+ Add note</span>
@@ -208,6 +217,9 @@
       <button class="bigbtn secondary" id="btnCrawl2" onclick="oneTapCrawl()">Crawl site</button>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
+      <p class="run-timer" id="reconTimer" hidden></p>
+      <div class="run-bar" id="reconBar" hidden><i></i></div>
+      <p class="run-bar-note" id="reconBarNote" hidden></p>
       <ul class="plain" id="crawlList" hidden></ul>
       <span class="linklike" id="gateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it.</p>
@@ -215,6 +227,7 @@
       <p class="foot-note">Run log — full output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
       <pre id="runLog" class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px"></pre>
       <span class="linklike" onclick="saveOutputAsEvidence()">Save last output as evidence</span>
+      <p class="last-run-line" id="lastRunLine"></p>
       <p class="explain-h">Run history</p>
       <ul class="plain" id="runHistoryList"></ul>
       <p class="foot-note" id="runHistoryEmpty">No runs yet — your last 20 runs will show here, newest first.</p>
@@ -296,6 +309,9 @@
       <button class="bigbtn" onclick="runUpdateTemplates()">Update scanner checks</button>
       <p class="plain-result" id="toolsResult"></p>
       <p class="plain-result-sub" id="toolsResultSub"></p>
+      <p class="run-timer" id="toolsTimer" hidden></p>
+      <div class="run-bar" id="toolsBar" hidden><i></i></div>
+      <p class="run-bar-note" id="toolsBarNote" hidden></p>
       <p class="psub">To run a check, go back Home and tap <b>Run check</b> — that is the only button you need.</p>
       <p class="psub">Tools run in the APK only, on an approved host, after scope is verified. Nuclei is rate-limited and uses a limited template set (cve, exposure, misconfig) — it is still an active check, so only run it on a verified in-scope host.</p>
       <p class="psub">Crawl module — install katana + gau in Termux first (paste this whole block into Termux):</p>
@@ -340,7 +356,7 @@ ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.8.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.9.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -372,6 +388,84 @@ let scopeVerified = store.get('scopeVerified', false);
 let lastTermux = store.get('termuxLog', null);
 let discoverDone = store.get('discoverDone', false);
 let pendingRun = null; // kind + domain of the run whose result we are waiting for
+
+/* ---------- run timer + estimate bar ----------
+   Live elapsed timer, ticking every second, plus an estimate bar that
+   fills toward the usual time for that run type. The bar is an
+   ESTIMATE only — Termux never reports real progress, so no percent
+   number is ever shown, only "about halfway through the usual time"
+   style wording. If a run passes its usual time the bar stays full,
+   the timer keeps ticking, and the note says so plainly. The timer
+   stops on every finish/error path (see __qcsTermuxResult), and a
+   blocked send never starts it. Duration is saved with the run in
+   history and as the last-run line. */
+const RUN_EXPECTED = {
+  'discover': { sec: 45, label: 'about 30–60 seconds' },
+  'scan': { sec: 90, label: 'about 1–2 minutes' },
+  'crawl': { sec: 120, label: 'about 1–3 minutes' },
+  'update-templates': { sec: 75, label: 'about 30 seconds to 2 minutes' }
+};
+let runTimer = null; // { kind, startedAt, expectedSec, expectedLabel, intervalId }
+function fmtClock(sec){
+  sec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+function fmtDuration(sec){
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + (sec === 1 ? ' second' : ' seconds');
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + (m === 1 ? ' minute' : ' minutes') + (s ? ' ' + s + (s === 1 ? ' second' : ' seconds') : '');
+}
+function setTimerVisible(show){
+  ['homeTimer','reconTimer','toolsTimer','homeBar','reconBar','toolsBar','homeBarNote','reconBarNote','toolsBarNote'].forEach(id => {
+    const el = $(id); if (el) el.hidden = !show;
+  });
+}
+function updateRunTimer(){
+  if (!runTimer) return;
+  const elapsed = (Date.now() - runTimer.startedAt) / 1000;
+  const frac = Math.min(elapsed / runTimer.expectedSec, 1);
+  const over = elapsed > runTimer.expectedSec;
+  const text = 'Running… ' + fmtClock(elapsed) + ' · usually takes ' + runTimer.expectedLabel + '.';
+  const note = over ? 'Taking longer than usual — still running. This can happen on slow sites; give it a bit more time.'
+    : frac >= 0.66 ? 'Almost through the usual time.'
+    : frac >= 0.33 ? 'About halfway through the usual time.'
+    : 'Just started.';
+  ['homeTimer','reconTimer','toolsTimer'].forEach(id => { const el = $(id); if (el) el.textContent = text; });
+  ['homeBar','reconBar','toolsBar'].forEach(id => {
+    const el = $(id); if (el && el.firstElementChild) el.firstElementChild.style.width = Math.round(frac * 100) + '%';
+  });
+  ['homeBarNote','reconBarNote','toolsBarNote'].forEach(id => { const el = $(id); if (el) el.textContent = note; });
+}
+function startRunTimer(kind){
+  stopRunTimer();
+  const exp = RUN_EXPECTED[kind] || { sec: 60, label: 'about a minute' };
+  runTimer = { kind, startedAt: Date.now(), expectedSec: exp.sec, expectedLabel: exp.label, intervalId: null };
+  setTimerVisible(true);
+  updateRunTimer();
+  runTimer.intervalId = setInterval(updateRunTimer, 1000);
+}
+function stopRunTimer(){
+  if (runTimer && runTimer.intervalId) clearInterval(runTimer.intervalId);
+  runTimer = null;
+  setTimerVisible(false);
+}
+function runDurationSec(){
+  if (!runTimer) return null;
+  return (Date.now() - runTimer.startedAt) / 1000;
+}
+function appendRunDuration(sec){
+  if (sec == null) return;
+  const txt = ' Finished in ' + fmtDuration(sec) + '.';
+  ['homeResultSub','plainResultSub','toolsResultSub'].forEach(id => { const el = $(id); if (el && el.textContent) el.textContent += txt; });
+}
+function renderLastRunLine(){
+  const el = $('lastRunLine'); if (!el) return;
+  const last = store.get('lastRunDuration', null);
+  if (!last || last.seconds == null) { el.textContent = ''; return; }
+  el.textContent = 'Last run took ' + fmtDuration(last.seconds) + (last.kind ? ' (' + runKindLabel(last.kind) + (last.domain ? ' — ' + last.domain : '') + ').' : '.');
+}
 const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
   if (kind === 'discover') return './recon.sh discover ' + domain + ' | dnsx -silent | anew  (live hosts only, duplicates removed)';
@@ -402,6 +496,7 @@ function runInTermux(kind, domain, background){
   catch(e){ alert('Could not send to Termux: ' + e); return; }
   if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux(kind, domain, 'BLOCKED: ' + (r.error || 'unknown')); return; }
   pendingRun = { kind, domain };
+  startRunTimer(kind);
   logTermux(kind, domain, 'Sent to Termux (id ' + r.executionId + ')' + (background ? ' — output returns here when it finishes.' : ' — opening the live session in Termux.'));
 }
 function runRecon(kind){ runInTermux(kind, currentDomain(), true); }
@@ -438,7 +533,7 @@ function oneTapCheck(){
   if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then tap Run check again. Nothing ran.'); showGateFix(true); return; }
   if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Run check there. The website cannot run Termux.'); return; }
   showGateFix(false);
-  setPlainResult('Running check on ' + domain + '…', 'This can take about 30 seconds. Results show here.');
+  setPlainResult('Running check on ' + domain + '…', 'Usually takes about 30–60 seconds. Results show here.');
   runInTermux('discover', domain, true);
 }
 function oneTapScan(){
@@ -476,6 +571,7 @@ function runUpdateTemplates(){
   catch(e){ alert('Could not send to Termux: ' + e); return; }
   if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux('update-templates', '', 'BLOCKED: ' + (r.error || 'unknown')); return; }
   pendingRun = { kind: 'update-templates', domain: '' };
+  startRunTimer('update-templates');
   setPlainResult('Updating scanner checks…', 'This can take a minute. Results show here.');
   logTermux('update-templates', '', 'Sent to Termux (id ' + r.executionId + ') — output returns here when it finishes.');
 }
@@ -557,13 +653,18 @@ function logTermux(kind, domain, text){
 }
 window.__qcsTermuxResult = function(res){
   try {
+    const dur = runDurationSec();
+    stopRunTimer();
     lastTermux = res; store.set('termuxLog', res);
     const out = (res.stdout || '') + (res.stderr ? '\n[stderr]\n' + res.stderr : '');
     const head = '[' + (res.label || 'termux') + '] exit ' + res.exitCode + (res.err && res.err !== -1 ? ' — Termux error: ' + (res.errmsg || res.err) : '') + '\n';
     const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + head + out + '\n';
     if (res.stdoutOriginalLength) logTermux('note', '', 'Output was truncated by Termux (original length ' + res.stdoutOriginalLength + '). Full results are in Termux under recon_<domain>/');
     interpretResult(res);
-    recordRun(res, pendingRun); pendingRun = null;
+    appendRunDuration(dur);
+    if (dur != null && pendingRun) store.set('lastRunDuration', { kind: pendingRun.kind, domain: pendingRun.domain, seconds: Math.round(dur), time: new Date().toISOString() });
+    renderLastRunLine();
+    recordRun(res, pendingRun, dur); pendingRun = null;
   } catch(e){}
 };
 function saveOutputAsEvidence(){
@@ -664,7 +765,7 @@ function countResult(res, domain){
 function countsText(counts){
   return Object.keys(counts || {}).map(k => counts[k] + ' ' + k).join(' · ');
 }
-function recordRun(res, run){
+function recordRun(res, run, durationSec){
   const main = $('plainResult') ? $('plainResult').textContent : '';
   const sub = $('plainResultSub') ? $('plainResultSub').textContent : '';
   const entry = {
@@ -673,7 +774,8 @@ function recordRun(res, run){
     time: new Date().toISOString(),
     summary: main || 'Run finished.',
     sub: sub || '',
-    counts: countResult(res, run && run.domain)
+    counts: countResult(res, run && run.domain),
+    durationSec: durationSec != null ? Math.round(durationSec) : null
   };
   const h = getRunHistory();
   h.unshift(entry);
@@ -689,14 +791,15 @@ function renderRunHistory(){
     const when = new Date(e.time);
     const whenStr = isNaN(when) ? e.time : when.toLocaleString();
     const counts = countsText(e.counts);
-    return '<li onclick="showRunDetail(' + i + ')" style="cursor:pointer"><b>' + esc(runKindLabel(e.kind)) + '</b>' + (e.domain ? ' — ' + esc(e.domain) : '') + '<br><span style="color:#555">' + esc(whenStr) + (counts ? ' · ' + esc(counts) : '') + '</span></li>';
+    const dur = e.durationSec != null ? ' · ' + fmtDuration(e.durationSec) : '';
+    return '<li onclick="showRunDetail(' + i + ')" style="cursor:pointer"><b>' + esc(runKindLabel(e.kind)) + '</b>' + (e.domain ? ' — ' + esc(e.domain) : '') + '<br><span style="color:#555">' + esc(whenStr) + (counts ? ' · ' + esc(counts) : '') + dur + '</span></li>';
   }).join('');
 }
 function showRunDetail(i){
   const e = getRunHistory()[i]; if (!e) return;
   const when = new Date(e.time);
   $('runDetailTitle').textContent = runKindLabel(e.kind) + (e.domain ? ' — ' + e.domain : '');
-  $('runDetailMeta').textContent = isNaN(when) ? e.time : when.toLocaleString();
+  $('runDetailMeta').textContent = (isNaN(when) ? e.time : when.toLocaleString()) + (e.durationSec != null ? ' · Took ' + fmtDuration(e.durationSec) + '.' : '');
   $('runDetailSummary').textContent = e.summary;
   $('runDetailSub').textContent = e.sub || '';
   const counts = countsText(e.counts);
@@ -947,7 +1050,7 @@ $('toolList').innerHTML = [
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
-renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory();
+renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine();
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
