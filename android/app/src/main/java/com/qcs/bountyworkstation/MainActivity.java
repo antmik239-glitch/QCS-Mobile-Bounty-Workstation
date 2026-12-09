@@ -522,19 +522,26 @@ public class MainActivity extends Activity {
                     + "else echo 'QCS_ERROR: recon.sh not found. Expected ./recon.sh or ~/QCS-Bounty/modules/recon.sh'; exit 2; fi";
             switch (kind) {
                 case "discover":
-                    // Live + deduped: recon.sh finds candidate subdomains,
-                    // dnsx keeps only hosts that actually resolve, anew
-                    // removes duplicates. The live list is saved to
-                    // discovered_<domain>.txt (rewritten every run, so a
-                    // repeat run never shows stale hosts). If dnsx or anew
-                    // is missing, report it clearly and run nothing — the
-                    // app tells the user the run didn't finish.
+                    // Live + deduped: recon.sh discover writes the
+                    // candidate subdomains to recon_<domain>/subdomains.txt
+                    // and prints (almost) nothing to stdout — so piping
+                    // its stdout straight into dnsx gave dnsx empty input
+                    // and the app showed nothing (bug, Dec 9). Fix: run
+                    // recon.sh first, THEN pipe the saved file through
+                    // dnsx (keeps only hosts that actually resolve) and
+                    // anew (removes duplicates). The live list is saved
+                    // to discovered_<domain>.txt (rewritten every run, so
+                    // a repeat run never shows stale hosts). If dnsx or
+                    // anew is missing, report it clearly and run nothing
+                    // — the app tells the user the run didn't finish.
                     return "DX=$(command -v dnsx || echo " + DNSX + "); "
                             + "AN=$(command -v anew || echo " + ANEW + "); "
                             + "if [ ! -x \"$DX\" ] || [ ! -x \"$AN\" ]; then "
                             + "echo 'QCS_ERROR: Missing tool: dnsx and/or anew. In Termux run: go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest && go install github.com/tomnomnom/anew@latest'; exit 2; fi; "
-                            + recon + "; \"$R\" discover " + domain
-                            + " | \"$DX\" -silent 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt";
+                            + recon + "; \"$R\" discover " + domain + "; "
+                            + "if [ -f recon_" + domain + "/subdomains.txt ]; then "
+                            + "cat recon_" + domain + "/subdomains.txt | \"$DX\" -silent 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt; "
+                            + "else echo 'QCS_ERROR: recon.sh did not write recon_" + domain + "/subdomains.txt — subfinder found nothing or failed'; exit 2; fi";
                 case "scan":
                     // recon.sh may ask for confirmation; answer it from stdin
                     // so a background run does not hang waiting for a TTY.

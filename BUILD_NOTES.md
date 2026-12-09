@@ -1,5 +1,28 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v1.9.1 — discover bug fix + logo overlap fix (2026-12-09)
+
+- BUG FIX — Run check returned empty: the discover template piped
+  `recon.sh discover` stdout straight into dnsx, but recon.sh writes
+  subdomains to `recon_<domain>/subdomains.txt` and prints (almost)
+  nothing to stdout, so dnsx got empty input and the app showed
+  nothing even though the 3 subdomains were in the file. Fixed: run
+  recon.sh first, then `cat recon_<domain>/subdomains.txt | dnsx
+  -silent | anew | tee discovered_<domain>.txt`. Verified by
+  simulation (old template: 0 lines; new template: all 3 hosts) and
+  in headless Chromium with a stubbed Termux bridge ("Found 3 live
+  subdomains."). If the file is missing, the run reports it clearly
+  instead of showing nothing. Scan and crawl checked — they print to
+  stdout themselves, so they had no such bug.
+- UI FIX — the "QCL." logo overlapped page text when a page was
+  scrolled (domain text slid up under the logo). Fixed with a solid
+  white top strip behind the logo that content scrolls under and
+  fades out below, plus more top padding on every view. Verified in
+  screenshots: Recon scrolled, Home, Tools all show QCL. clear.
+- No new features. Gate, timer/bar, Termux bridge and all
+  localStorage keys untouched. APK v1.9.1 (versionCode 11), same
+  signing key, installs over v1.9.0.
+
 ## v1.9.0 — run timer + estimate bar (2026-12-09)
 
 - Every run now shows a live elapsed timer ticking every second, e.g.

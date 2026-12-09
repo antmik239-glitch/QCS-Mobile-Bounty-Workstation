@@ -39,6 +39,11 @@
 
 
   /* ---------- QCL logo, top corner, plain black, no backdrop ---------- */
+  /* Solid white strip behind the logo: page content scrolls UNDER it and
+     fades out, so it can never overlap the logo (bug, Dec 9 — the domain
+     text slid up under "QCL." when the Recon page was scrolled). */
+  .topbar { position:fixed; top:0; left:0; right:0; height:calc(64px + env(safe-area-inset-top, 0px)); z-index:4; pointer-events:none;
+    background:linear-gradient(#ffffff 72%, rgba(255,255,255,0)); }
   .corner-logo { position:fixed; top:calc(14px + env(safe-area-inset-top, 0px)); left:20px; z-index:5; font-size:15px; font-weight:700; letter-spacing:.28em; color:#111; cursor:pointer; }
   .corner-logo b { color:#111; font-weight:700; }
   /* ---------- tiny Android robot, running across the very bottom, small & slow ---------- */
@@ -72,7 +77,7 @@
 
   /* ---------- layout: floating text only, no boxes ---------- */
   .screen { position:fixed; inset:0; display:flex; flex-direction:column; z-index:1; }
-  .view { flex:1; overflow-y:auto; padding:calc(56px + env(safe-area-inset-top, 0px)) 28px calc(190px + env(safe-area-inset-bottom, 0px)); display:none; scrollbar-width:none; }
+  .view { flex:1; overflow-y:auto; padding:calc(66px + env(safe-area-inset-top, 0px)) 28px calc(190px + env(safe-area-inset-bottom, 0px)); display:none; scrollbar-width:none; }
   .view::-webkit-scrollbar { display:none; }
   .view.active { display:block; }
   .view.home { display:none; align-items:center; justify-content:center; text-align:center; padding-top:calc(64px + env(safe-area-inset-top, 0px)); }
@@ -178,6 +183,7 @@
 </head>
 <body>
 <div class="vignette"></div>
+<div class="topbar"></div>
 <div class="corner-logo" onclick="go('home')">QCL<b>.</b></div>
 <svg class="android-run" viewBox="0 0 60 40" aria-hidden="true"><g class="bob" fill="#111" opacity="0.55"><rect x="18" y="12" width="24" height="16" rx="8"/><rect x="14" y="27" width="5" height="9" rx="2.5"/><rect x="41" y="27" width="5" height="9" rx="2.5"/><rect x="10" y="14" width="4" height="10" rx="2" transform="rotate(20 12 19)"/><rect x="46" y="14" width="4" height="10" rx="2" transform="rotate(-20 48 19)"/><circle cx="26" cy="19" r="2" fill="#fff"/><circle cx="34" cy="19" r="2" fill="#fff"/><rect x="22" y="4" width="2.5" height="8" rx="1.2" transform="rotate(-18 23 8)"/><rect x="36" y="4" width="2.5" height="8" rx="1.2" transform="rotate(18 37 8)"/></g></svg>
 
@@ -468,7 +474,7 @@ function renderLastRunLine(){
 }
 const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
-  if (kind === 'discover') return './recon.sh discover ' + domain + ' | dnsx -silent | anew  (live hosts only, duplicates removed)';
+  if (kind === 'discover') return './recon.sh discover ' + domain + ' — then live hosts only (dnsx + anew)';
   if (kind === 'scan') return './recon.sh scan ' + domain + '  (rate-limited, approved hosts only)';
   if (kind === 'subfinder') return 'subfinder -d ' + domain + ' -silent';
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
