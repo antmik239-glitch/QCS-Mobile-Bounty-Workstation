@@ -198,6 +198,18 @@
       <p class="foot-note">Run log — full output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
       <pre id="runLog" class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px"></pre>
       <span class="linklike" onclick="saveOutputAsEvidence()">Save last output as evidence</span>
+      <p class="explain-h">Run history</p>
+      <ul class="plain" id="runHistoryList"></ul>
+      <p class="foot-note" id="runHistoryEmpty">No runs yet — your last 20 runs will show here, newest first.</p>
+      <div id="runHistoryDetail" hidden>
+        <p class="plain-result" id="runDetailTitle"></p>
+        <p class="plain-result-sub" id="runDetailMeta"></p>
+        <p class="psub" id="runDetailSummary"></p>
+        <p class="psub" id="runDetailSub"></p>
+        <p class="psub" id="runDetailCounts"></p>
+        <span class="linklike" onclick="closeRunDetail()">Close</span>
+      </div>
+      <span class="linklike" onclick="clearRunHistory()">Clear history</span>
     </div>
   </section>
 
@@ -311,7 +323,7 @@ ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.6.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.7.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -342,6 +354,7 @@ let approvedHosts = store.get('approvedHosts', []);
 let scopeVerified = store.get('scopeVerified', false);
 let lastTermux = store.get('termuxLog', null);
 let discoverDone = store.get('discoverDone', false);
+let pendingRun = null; // kind + domain of the run whose result we are waiting for
 const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
   if (kind === 'discover') return './recon.sh discover ' + domain + ' | dnsx -silent | anew  (live hosts only, duplicates removed)';
@@ -371,6 +384,7 @@ function runInTermux(kind, domain, background){
   try { r = JSON.parse(QCS.termuxRun(kind, domain, JSON.stringify(approvedHosts), scopeVerified, background)); }
   catch(e){ alert('Could not send to Termux: ' + e); return; }
   if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux(kind, domain, 'BLOCKED: ' + (r.error || 'unknown')); return; }
+  pendingRun = { kind, domain };
   logTermux(kind, domain, 'Sent to Termux (id ' + r.executionId + ')' + (background ? ' — output returns here when it finishes.' : ' — opening the live session in Termux.'));
 }
 function runRecon(kind){ runInTermux(kind, currentDomain(), true); }
@@ -444,6 +458,7 @@ function runUpdateTemplates(){
   try { r = JSON.parse(QCS.termuxRun('update-templates', '', '[]', true, true)); }
   catch(e){ alert('Could not send to Termux: ' + e); return; }
   if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux('update-templates', '', 'BLOCKED: ' + (r.error || 'unknown')); return; }
+  pendingRun = { kind: 'update-templates', domain: '' };
   setPlainResult('Updating scanner checks…', 'This can take a minute. Results show here.');
   logTermux('update-templates', '', 'Sent to Termux (id ' + r.executionId + ') — output returns here when it finishes.');
 }
@@ -531,6 +546,7 @@ window.__qcsTermuxResult = function(res){
     const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + head + out + '\n';
     if (res.stdoutOriginalLength) logTermux('note', '', 'Output was truncated by Termux (original length ' + res.stdoutOriginalLength + '). Full results are in Termux under recon_<domain>/');
     interpretResult(res);
+    recordRun(res, pendingRun); pendingRun = null;
   } catch(e){}
 };
 function saveOutputAsEvidence(){
@@ -590,6 +606,94 @@ function restoreLastResult(){
   if (lastTermux && lastTermux.stdout) {
     const el = $('runLog'); if (el) el.textContent = '[last run: ' + (lastTermux.label || '') + '] exit ' + lastTermux.exitCode + '\n' + lastTermux.stdout + '\n';
   }
+}
+
+/* ---------- run history (Batch 4) ----------
+   Past runs only — type, domain, time, plain-English summary, key
+   counts. Newest first, last 20 kept, its own localStorage key
+   (qcs:runHistory) so no existing saved data is touched. A run is
+   recorded only when Termux sends a result back; a blocked send or a
+   website-only attempt never ran, so it is never recorded. */
+const RUN_HISTORY_KEY = 'runHistory';
+const RUN_HISTORY_MAX = 20;
+function getRunHistory(){ return store.get(RUN_HISTORY_KEY, []); }
+function runKindLabel(kind){
+  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', 'update-templates':'Update scanner checks' }[kind] || kind;
+}
+function countResult(res, domain){
+  const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
+  const label = (res.label || '').toLowerCase();
+  if (label.indexOf('update-templates') === 0) return {};
+  if (label.indexOf('scan') === 0) {
+    const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
+    return hits.length ? { 'possible issues': hits.length } : {};
+  }
+  if (label.indexOf('crawl') === 0) {
+    const urls = [...new Set(out.split('\n').map(l => l.trim()).filter(l => /^https?:\/\//i.test(l)))];
+    if (!urls.length) return {};
+    const c = { 'pages crawled': urls.length };
+    const js = urls.filter(u => /\.js(\?|#|$)/i.test(u)).length;
+    const api = urls.filter(u => /\/(api|graphql|rest|v1|v2|v3|auth|oauth|internal)\b|\.json(\?|#|$)/i.test(u)).length;
+    if (js) c['JavaScript files'] = js;
+    if (api) c['API routes'] = api;
+    return c;
+  }
+  const d = (domain || currentDomain()).toLowerCase();
+  const hosts = [...new Set(out.split('\n').map(l => l.trim()).filter(l => l && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(l) && l.toLowerCase().endsWith(d)))];
+  let n = hosts.length;
+  if (n === 0) { const m = out.match(/Found (\d+) subdomains?/i); if (m) n = parseInt(m[1], 10); }
+  return n ? { 'live subdomains': n } : {};
+}
+function countsText(counts){
+  return Object.keys(counts || {}).map(k => counts[k] + ' ' + k).join(' · ');
+}
+function recordRun(res, run){
+  const main = $('plainResult') ? $('plainResult').textContent : '';
+  const sub = $('plainResultSub') ? $('plainResultSub').textContent : '';
+  const entry = {
+    kind: (run && run.kind) || (res.label || 'run').split(' ')[0],
+    domain: (run && run.domain) || '',
+    time: new Date().toISOString(),
+    summary: main || 'Run finished.',
+    sub: sub || '',
+    counts: countResult(res, run && run.domain)
+  };
+  const h = getRunHistory();
+  h.unshift(entry);
+  if (h.length > RUN_HISTORY_MAX) h.length = RUN_HISTORY_MAX;
+  store.set(RUN_HISTORY_KEY, h);
+  renderRunHistory();
+}
+function renderRunHistory(){
+  const list = $('runHistoryList'); if (!list) return;
+  const h = getRunHistory();
+  const empty = $('runHistoryEmpty'); if (empty) empty.hidden = h.length > 0;
+  list.innerHTML = h.map((e, i) => {
+    const when = new Date(e.time);
+    const whenStr = isNaN(when) ? e.time : when.toLocaleString();
+    const counts = countsText(e.counts);
+    return '<li onclick="showRunDetail(' + i + ')" style="cursor:pointer"><b>' + esc(runKindLabel(e.kind)) + '</b>' + (e.domain ? ' — ' + esc(e.domain) : '') + '<br><span style="color:#555">' + esc(whenStr) + (counts ? ' · ' + esc(counts) : '') + '</span></li>';
+  }).join('');
+}
+function showRunDetail(i){
+  const e = getRunHistory()[i]; if (!e) return;
+  const when = new Date(e.time);
+  $('runDetailTitle').textContent = runKindLabel(e.kind) + (e.domain ? ' — ' + e.domain : '');
+  $('runDetailMeta').textContent = isNaN(when) ? e.time : when.toLocaleString();
+  $('runDetailSummary').textContent = e.summary;
+  $('runDetailSub').textContent = e.sub || '';
+  const counts = countsText(e.counts);
+  $('runDetailCounts').textContent = counts ? 'Counts: ' + counts : '';
+  $('runHistoryDetail').hidden = false;
+  $('runHistoryDetail').scrollIntoView();
+  const v = document.querySelector('.view.active');
+  if (v) v.scrollTop = Math.max(0, v.scrollTop - 70); // keep the title clear of the fixed QCL. logo
+}
+function closeRunDetail(){ $('runHistoryDetail').hidden = true; }
+function clearRunHistory(){
+  if (!confirm('Clear all run history? This only clears past runs — notes, targets and findings stay.')) return;
+  try { localStorage.removeItem('qcs:' + RUN_HISTORY_KEY); } catch(e){}
+  closeRunDetail(); renderRunHistory();
 }
 
 /* ---------- draggable oval nav bar (position persists) ---------- */
@@ -826,7 +930,7 @@ $('toolList').innerHTML = [
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
-renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult();
+renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory();
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);

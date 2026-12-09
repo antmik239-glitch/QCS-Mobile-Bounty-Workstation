@@ -1,5 +1,32 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v1.7.0 — run history (Batch 4 of 4, 2026-12-09)
+
+- New "Run history" section in Recon, under the run log: every run that
+  Termux sends a result back for is saved — type, domain, time,
+  plain-English summary, and key counts — newest first, last 20 kept.
+  Tap a run to see its summary, counts and time; "Clear history" wipes
+  only the history (notes, targets and findings stay).
+- Counts are per run type: Run check shows live subdomains (deduped,
+  same count the result line shows), Check for vulnerabilities shows
+  possible issues, Crawl site shows pages crawled / JavaScript files /
+  API routes, Update scanner checks has no counts. The summary is the
+  same plain-English result line the run itself showed.
+- History lives under its own new localStorage key, `qcs:runHistory` —
+  no existing key was changed, so saved notes, targets, findings and
+  checks survive the update. A blocked send or a website-only attempt
+  never ran, so it is never recorded. Gate, one-tap flow, Termux bridge
+  and Java are untouched — no new Termux kind.
+- Verified in headless Chromium with a stubbed Termux bridge (36
+  checks): JS clean, a discover run is recorded with type/domain/time/
+  summary/deduped count, tap shows the detail (title, time, summary,
+  counts), scan/crawl/update results record their own counts and list
+  newest first, 25 runs cap the list at 20, Clear history removes only
+  the history key, a gate-blocked run sends nothing and records nothing,
+  history survives a reload. APK v1.7.0 (versionCode 8), apksigner
+  verify passes (v2 + v3). Phone-side history NOT verified — Ant must
+  run something on his phone and check Recon.
+
 ## Deliverable
 
 - [app-debug.apk](sandbox://workspace/qcs-bounty-app/app-debug.apk) — 650 KB, debug-signed
