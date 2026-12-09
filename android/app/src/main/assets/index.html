@@ -108,6 +108,9 @@
   .toolrow { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
   .toolrow .mono { font-size:12px; color:#444; text-align:right; word-break:break-all; }
   .foot-note { margin-top:26px; font-size:12px; color:#666; line-height:1.6; }
+  /* ---------- finding explainer — plain text, no boxes ---------- */
+  #findingList li { cursor:pointer; }
+  .explain-h { margin-top:16px; font-size:12px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:#111; }
 
   /* ---------- one-tap: one big black-text button, nothing else to decide ---------- */
   .bigbtn { display:block; width:100%; margin-top:22px; padding:18px 16px; background:#fff; color:#111; border:2px solid #111; border-radius:999px; font:inherit; font-size:17px; font-weight:700; text-align:center; cursor:pointer; box-shadow:0 10px 24px rgba(0,0,0,.18); }
@@ -222,6 +225,21 @@
       <div class="field"><label>Asset</label><input type="text" id="fAsset" placeholder="exact hostname"></div>
       <span class="linklike" onclick="addFinding()">+ Add finding</span>
       <ul class="plain" id="findingList" style="margin-top:22px"></ul>
+      <p class="foot-note">Tap a finding to see what it means, in plain English.</p>
+      <div id="findingExplain" hidden>
+        <p class="plain-result" id="explainTitle"></p>
+        <p class="plain-result-sub" id="explainAsset"></p>
+        <p class="explain-h">What it means</p>
+        <p class="psub" id="explainMeans"></p>
+        <p class="explain-h">Real, or a false positive?</p>
+        <p class="psub" id="explainReal"></p>
+        <p class="explain-h">Check next</p>
+        <ul class="plain" id="explainNext"></ul>
+        <p class="explain-h">The five qualification checks</p>
+        <ul class="plain" id="explainChecks"></ul>
+        <span class="linklike" onclick="useFindingInReport()">Use in report</span>
+        <span class="linklike" style="margin-left:18px" onclick="closeExplain()">Close</span>
+      </div>
       <p class="foot-note">Qualify every lead on all five:</p>
       <ul class="plain" id="checks"></ul>
     </div>
@@ -293,7 +311,7 @@ ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.5.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.6.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -653,7 +671,7 @@ function toggleCheck(i){
 }
 function renderFindings(){
   $('findingList').innerHTML = findings.length ? findings.map((f,i) =>
-    `<li><b>${esc(f.t)}</b><br><span style="color:#555">${esc(f.a)}</span> <span class="x" style="color:#999;cursor:pointer" onclick="delFinding(${i})">×</span></li>`).join('')
+    `<li onclick="explainFinding(${i})"><b>${esc(f.t)}</b><br><span style="color:#555">${esc(f.a)}</span> <span class="x" style="color:#999;cursor:pointer" onclick="event.stopPropagation();delFinding(${i})">×</span></li>`).join('')
     : '<li style="color:#666">No findings yet — a scanner alert is only a lead.</li>';
 }
 function addFinding(){
@@ -663,10 +681,113 @@ function addFinding(){
   $('fTitle').value=''; $('fAsset').value=''; renderFindings();
 }
 function delFinding(i){ findings.splice(i,1); store.set('findings', findings); renderFindings(); }
+
+/* ---------- finding explainer + report helper (Batch 3) ----------
+   Tap a finding for a plain-English explanation: what it means,
+   whether it is likely real or a false positive, and what to check
+   next — including the five qualification checks. Nothing here claims
+   a scanner hit is confirmed: every lead is unproven until Ant
+   repeats it by hand in a normal browser. "Use in report" fills the
+   Reports draft from the finding (title, asset, summary, impact from
+   the explanation; steps and evidence left as placeholders). */
+const EXPLAIN = [
+  { k:['xss','cross-site scripting','cross site scripting'],
+    means:'The site put your text into the page without cleaning it, so a browser runs it as code. An attacker can send a link that runs their JavaScript in someone else\u2019s browser on this site.',
+    real:'Likely real if you saw your own test text run as code (like an alert box) in a normal browser, on the live site. Likely a false positive if a scanner only guessed from the page source, or it only fired in a test tool and not a real browser.',
+    next:['Try the same input in a normal browser \u2014 does it run there too?','Check whether the input is stored (shows up for other users) or only reflected back to you.','Use a harmless test only, like <b>test</b> \u2014 never steal data or run a real attack.'],
+    impact:'An attacker could run JavaScript in another user\u2019s browser on this site \u2014 read what they see, steal their session, or act as them.' },
+  { k:['sql','sqli','injection'],
+    means:'Your input reached the site\u2019s database as a command instead of plain text. That can let an attacker read or change data they should never see.',
+    real:'Likely real if the page returned database errors or different results when you changed one character in the input, and you can repeat it. Likely a false positive if the scanner only saw a generic error page, or the error came from a test input the site rejected.',
+    next:['Repeat it twice \u2014 same input, same result?','Check what data actually came back \u2014 is it real data, or just an error message?','Stop at proof it works. Never dump tables or change data.'],
+    impact:'An attacker could read private data from the database \u2014 other users\u2019 accounts, emails, or passwords \u2014 or change and delete data.' },
+  { k:['csrf','cross-site request forgery'],
+    means:'The site accepts an action (like changing an email or password) without checking that the request really came from its own page. An attacker can trick a logged-in user into running that action by visiting a bad page.',
+    real:'Likely real if you can repeat the action from a page that is not the site itself, while logged in. Likely a false positive if the request carries a token the site checks, or the action needs a fresh login.',
+    next:['Try the same request from a different page \u2014 does it still go through?','Check whether the request has a token (like _csrf) that changes each time.','Confirm the action actually happened (email changed, and so on).'],
+    impact:'An attacker could make a logged-in user change their email, password, or settings without knowing \u2014 and take over the account.' },
+  { k:['ssrf','server-side request forgery'],
+    means:'The site fetched a URL you gave it, from its own servers. That can let an attacker make the site talk to internal systems that are never meant to be reachable from the internet.',
+    real:'Likely real if the site\u2019s response shows content from an internal address (like 169.254.169.254 or localhost) that you could not reach yourself. Likely a false positive if the site only fetched public URLs, or returned the same error for every address.',
+    next:['Try an internal address \u2014 did the site reach it?','Check the response: does it show internal data, or just a generic error?','Never point it at real internal systems you do not own.'],
+    impact:'An attacker could reach the site\u2019s internal services and cloud credentials \u2014 and from there, read private data or take over the server.' },
+  { k:['idor','broken access','insecure direct object'],
+    means:'You could see or change another user\u2019s data just by changing an ID in the address (like user 123 to user 124). The site never checked that the data was yours.',
+    real:'Likely real if you saw another account\u2019s real data while logged in as yourself, and you can repeat it. Likely a false positive if the site showed an error, your own data, or nothing at all for the other ID.',
+    next:['Log in as a second test account and try to open the first account\u2019s data.','Change one number at a time \u2014 does it show another real user\u2019s data?','Stop as soon as you see someone else\u2019s data. Do not read it, change it, or share it.'],
+    impact:'An attacker could read or change other users\u2019 private data \u2014 messages, orders, or account settings \u2014 just by changing a number.' },
+  { k:['open redirect'],
+    means:'A link on the site sends people to any address an attacker chooses, instead of staying on the site. Attackers use it to make phishing links look trusted.',
+    real:'Likely real if changing the redirect address in the link actually sends your browser to the new address. Likely a false positive if the site ignores the address, or only allows its own pages.',
+    next:['Change the redirect address to a site you control \u2014 does the browser go there?','Check whether the site checks the address against a list of allowed sites.'],
+    impact:'An attacker could send victims a link that looks like it belongs to this site, then drops them on a fake login page that steals their password.' },
+  { k:['subdomain takeover','takeover'],
+    means:'A subdomain points at a service (like a hosting page) that no longer exists, so anyone can claim that name and put their own content on it \u2014 under the company\u2019s own address.',
+    real:'Likely real if the subdomain shows an error page from a hosting service saying the site is not claimed or does not exist, and the DNS record points at that service. Likely a false positive if the subdomain loads a real page, or the DNS record points somewhere live.',
+    next:['Open the subdomain \u2014 what does it actually show?','Check the DNS record: which service does it point at?','Do not try to claim the name yourself \u2014 that is the exploit, and it is out of bounds for a test.'],
+    impact:'An attacker could put their own page on the company\u2019s subdomain \u2014 run phishing, or steal cookies shared with the main site.' },
+  { k:['exposed','misconfig','misconfiguration','directory listing','.git','debug','sensitive'],
+    means:'Something that should be private is sitting in the open \u2014 a config file, a debug page, a directory listing, or a backup. Anyone on the internet can read it.',
+    real:'Likely real if you opened the address in a normal browser and saw real content (real keys, real file lists, real data). Likely a false positive if the page was a generic error, a login screen, or empty.',
+    next:['Open it in a normal browser \u2014 what is actually there?','Check whether the data is real or just a sample / placeholder.','Do not download private data. One screenshot of the file name is enough proof.'],
+    impact:'An attacker could read whatever is exposed \u2014 passwords, keys, or private files \u2014 and use it to get further into the system.' },
+  { k:['auth','login','session','cookie','password','jwt','token'],
+    means:'Something about logging in or staying logged in is weak \u2014 a session that never expires, a password reset that can be guessed, or a login that accepts too many tries.',
+    real:'Likely real if you can repeat it with a test account and show the exact steps. Likely a false positive if it only worked once, or needed a step you cannot repeat.',
+    next:['Repeat it with your own test account, step by step.','Check whether the issue needs another user\u2019s password or token \u2014 if it does, it is not a finding.','Never test on a real user\u2019s account.'],
+    impact:'An attacker could log in as someone else \u2014 read their data, change their settings, or take over the account.' },
+  { k:['cors'],
+    means:'The site tells browsers that other websites are allowed to read its responses. If it allows any site, an attacker page can read a logged-in user\u2019s data from this site.',
+    real:'Likely real if the site answers with Access-Control-Allow-Origin: * and also allows credentials, on a page that returns private data. Likely a false positive if it only allows its own sites, or the page returns public data only.',
+    next:['Check the response headers on a page that needs login.','Check whether credentials (cookies) are allowed with the wildcard.'],
+    impact:'An attacker page could read a logged-in user\u2019s private data from this site while they browse the attacker\u2019s page.' }
+];
+const EXPLAIN_GENERIC = {
+  means:'This is a lead from a scan or a manual check \u2014 it is not a confirmed issue yet. A scanner hit alone never proves a vulnerability.',
+  real:'Treat every lead as unproven until you can repeat it by hand in a normal browser, on the live site, and show the exact steps. If you cannot repeat it, it is probably a false positive \u2014 note that and move on.',
+  next:['Repeat it by hand in a normal browser \u2014 same steps, same result twice.','Check the exact address and asset: is it in scope?','Write down the exact steps while you do them \u2014 that is what a report needs.'],
+  impact:'[what an attacker could actually do with this, if it is real]'
+};
+function explainFor(title){
+  const t = (title || '').toLowerCase();
+  for (const e of EXPLAIN) { if (e.k.some(k => t.indexOf(k) !== -1)) return e; }
+  return EXPLAIN_GENERIC;
+}
+let explainedIdx = -1;
+function explainFinding(i){
+  const f = findings[i]; if (!f) return;
+  explainedIdx = i;
+  const e = explainFor(f.t);
+  $('explainTitle').textContent = f.t;
+  $('explainAsset').textContent = 'Asset: ' + f.a;
+  $('explainMeans').textContent = e.means;
+  $('explainReal').textContent = e.real;
+  $('explainNext').innerHTML = e.next.map(n => '<li>' + esc(n) + '</li>').join('');
+  renderExplainChecks();
+  $('findingExplain').hidden = false;
+  $('findingExplain').scrollIntoView();
+  const v = document.querySelector('.view.active');
+  if (v) v.scrollTop = Math.max(0, v.scrollTop - 70); // keep the title clear of the fixed QCL. logo
+}
+function renderExplainChecks(){
+  const done = store.get('checks', {});
+  $('explainChecks').innerHTML = CHECKS.map((c,i) =>
+    `<li class="check ${done[i]?'done':''}" onclick="toggleCheck(${i});renderExplainChecks()">${c}</li>`).join('');
+}
+function closeExplain(){ $('findingExplain').hidden = true; explainedIdx = -1; }
+function buildReportDraft(f){
+  const e = explainFor(f.t);
+  return f.t + '\n\nAsset: ' + f.a + '\n\nSummary:\n' + e.means + '\n\nSteps to reproduce:\n1. [first step \u2014 what you did]\n2. [what happened]\n3. [how to see it again]\n\nImpact:\n' + e.impact + '\n\nEvidence:\n[URL where it happened]\n[request / response, or a screenshot]\n[timestamp]\n';
+}
+function useFindingInReport(){
+  const f = findings[explainedIdx];
+  if (!f) return;
+  $('reportDraft').value = buildReportDraft(f);
+  go('reports');
+}
 function fillReport(){
   const f = findings[0];
-  $('reportDraft').value = f
-    ? `${f.t}\n\nAsset: ${f.a}\n\nSummary:\n\nSteps to reproduce:\n1. \n2. \n\nImpact:\n\nEvidence:\n`
+  $('reportDraft').value = f ? buildReportDraft(f)
     : 'Title\n\nSummary:\n\nSteps to reproduce:\n1. \n2. \n\nImpact:\n\nEvidence:\n';
 }
 function copyReport(){

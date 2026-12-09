@@ -169,6 +169,43 @@ Note: the key from the first installed version is lost, so the first install of 
   Phone-side crawl NOT verified — Ant must install katana/gau and tap
   Crawl site on his phone.
 
+## v1.6.0 — finding explainer + report helper (Batch 3 of 4, 2026-12-09)
+
+- Tap any finding in the Findings tab and a plain-English explainer opens
+  below the list: what it means, whether it is likely real or a false
+  positive, and what to check next — including the five qualification
+  checks (tappable there too, same stored state as the main list).
+  Nothing in it claims a scanner hit is confirmed: every lead is unproven
+  until Ant repeats it by hand in a normal browser.
+- The explainer matches the finding title against a small keyword map
+  (XSS, SQL injection, CSRF, SSRF, IDOR / broken access, open redirect,
+  subdomain takeover, exposed / misconfig, auth / session, CORS); anything
+  else gets an honest generic explainer ("a lead, not a confirmed issue
+  yet — repeat it by hand or it is probably a false positive").
+- "Use in report" fills the Reports draft from that finding (title, asset,
+  summary and impact from the explanation; steps and evidence left as
+  [placeholders]) and switches to the Reports tab. "Use first finding"
+  in Reports now uses the same draft builder, so both paths fill the same
+  way. Nothing is submitted — the draft is only filled, Ant decides
+  whether and when to submit it.
+- Finding rows are tappable; the × delete still works (its tap does not
+  open the explainer). One fix found in testing: the explainer title
+  overlapped the fixed QCL. logo after scrollIntoView — the view now
+  scrolls back 70px so the title sits clear of the logo.
+- All localStorage keys unchanged, so saved data survives the update.
+  No new Termux kind, no Java change — the Termux bridge, fail-closed
+  gate, and one-tap flow are untouched.
+- Verified in headless Chromium with a stubbed Termux bridge (31 checks):
+  JS clean (only failure was the sandbox proxy blocking the Google Fonts
+  fetch — not app code), tap finding shows the explainer with all four
+  sections and 5 checks, check toggles sync between explainer and main
+  list, Use in report fills the draft (title, asset, Summary, Steps,
+  Impact, Evidence placeholders) and switches to Reports, generic
+  finding shows the fallback, Close hides the explainer, delete still
+  works without opening it, no new localStorage keys. APK v1.6.0
+  (versionCode 7), apksigner verify passes (v2 + v3). Phone-side use NOT
+  verified — Ant must tap a finding on his phone.
+
 ## v1.5.0 — nuclei templates update (Batch 2 of 4, 2026-12-09)
 
 - New one-tap action: "Update scanner checks" — a big button in Tools
