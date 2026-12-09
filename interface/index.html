@@ -256,7 +256,17 @@ command -v katana gau
 ls -l ~/go/bin/katana ~/go/bin/gau</pre>
       <span class="linklike" onclick="copyCrawlInstall()">Copy install block</span>
       <p class="foot-note" id="crawlInstallMsg"></p>
-      <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>dnsx · anew · jq · gf · interactsh-client</p>
+      <p class="psub">Live + deduped discover — install dnsx + anew in Termux first (paste this whole block into Termux):</p>
+      <pre class="mono" id="dnsxInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest
+go install github.com/tomnomnom/anew@latest
+command -v dnsx anew
+ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
+      <span class="linklike" onclick="copyDnsxInstall()">Copy install block</span>
+      <p class="foot-note" id="dnsxInstallMsg"></p>
+      <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>jq · gf · interactsh-client</p>
     </div>
   </section>
 
@@ -278,7 +288,7 @@ ls -l ~/go/bin/katana ~/go/bin/gau</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v1.3.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v1.4.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -311,7 +321,7 @@ let lastTermux = store.get('termuxLog', null);
 let discoverDone = store.get('discoverDone', false);
 const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
-  if (kind === 'discover') return './recon.sh discover ' + domain;
+  if (kind === 'discover') return './recon.sh discover ' + domain + ' | dnsx -silent | anew  (live hosts only, duplicates removed)';
   if (kind === 'scan') return './recon.sh scan ' + domain + '  (rate-limited, approved hosts only)';
   if (kind === 'subfinder') return 'subfinder -d ' + domain + ' -silent';
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
@@ -402,6 +412,11 @@ function copyCrawlInstall(){
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
   const m = $('crawlInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
 }
+function copyDnsxInstall(){
+  const el = $('dnsxInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('dnsxInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
 function interpretResult(res){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
@@ -437,18 +452,19 @@ function interpretResult(res){
     }
     return;
   }
-  // discover
-  let n = null;
-  const m = out.match(/Found (\d+) subdomains?/i);
-  if (m) n = parseInt(m[1], 10);
-  else {
-    const domain = currentDomain();
-    const hosts = out.split('\n').map(l => l.trim()).filter(l => l && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(l) && l.toLowerCase().endsWith(domain));
-    n = new Set(hosts).size;
+  // discover — stdout is live, deduped hosts (recon.sh finds them,
+  // dnsx keeps only hosts that actually resolve, anew removes duplicates).
+  // Count the host lines; only fall back to a "Found N" summary line.
+  const domain = currentDomain();
+  const hosts = [...new Set(out.split('\n').map(l => l.trim()).filter(l => l && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(l) && l.toLowerCase().endsWith(domain)))];
+  let n = hosts.length;
+  if (n === 0) {
+    const m = out.match(/Found (\d+) subdomains?/i);
+    if (m) n = parseInt(m[1], 10);
   }
   if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
   if (n > 0) {
-    setPlainResult('Found ' + n + ' subdomain' + (n > 1 ? 's' : '') + '.', 'Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site.');
+    setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with dnsx — only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site.');
     discoverDone = true; store.set('discoverDone', true); showScanBtn(true); showCrawlBtn(true);
   } else {
     setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');
@@ -651,6 +667,8 @@ $('toolList').innerHTML = [
   ['subfinder','/data/data/com.termux/files/home/go/bin/subfinder'],
   ['httpx','/data/data/com.termux/files/home/go/bin/httpx'],
   ['nuclei','/data/data/com.termux/files/home/go/bin/nuclei'],
+  ['dnsx','/data/data/com.termux/files/home/go/bin/dnsx'],
+  ['anew','/data/data/com.termux/files/home/go/bin/anew'],
   ['katana','/data/data/com.termux/files/home/go/bin/katana'],
   ['gau','/data/data/com.termux/files/home/go/bin/gau']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');

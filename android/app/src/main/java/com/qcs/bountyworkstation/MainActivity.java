@@ -79,6 +79,8 @@ public class MainActivity extends Activity {
     private static final String SUBFINDER = "/data/data/com.termux/files/home/go/bin/subfinder";
     private static final String HTTPX = "/data/data/com.termux/files/home/go/bin/httpx";
     private static final String NUCLEI = "/data/data/com.termux/files/home/go/bin/nuclei";
+    private static final String DNSX = "/data/data/com.termux/files/home/go/bin/dnsx";
+    private static final String ANEW = "/data/data/com.termux/files/home/go/bin/anew";
     private static final String KATANA = "/data/data/com.termux/files/home/go/bin/katana";
     private static final String GAU = "/data/data/com.termux/files/home/go/bin/gau";
     private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
@@ -498,7 +500,19 @@ public class MainActivity extends Activity {
                     + "else echo 'QCS_ERROR: recon.sh not found. Expected ./recon.sh or ~/QCS-Bounty/modules/recon.sh'; exit 2; fi";
             switch (kind) {
                 case "discover":
-                    return recon + "; \"$R\" discover " + domain;
+                    // Live + deduped: recon.sh finds candidate subdomains,
+                    // dnsx keeps only hosts that actually resolve, anew
+                    // removes duplicates. The live list is saved to
+                    // discovered_<domain>.txt (rewritten every run, so a
+                    // repeat run never shows stale hosts). If dnsx or anew
+                    // is missing, report it clearly and run nothing — the
+                    // app tells the user the run didn't finish.
+                    return "DX=$(command -v dnsx || echo " + DNSX + "); "
+                            + "AN=$(command -v anew || echo " + ANEW + "); "
+                            + "if [ ! -x \"$DX\" ] || [ ! -x \"$AN\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: dnsx and/or anew. In Termux run: go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest && go install github.com/tomnomnom/anew@latest'; exit 2; fi; "
+                            + recon + "; \"$R\" discover " + domain
+                            + " | \"$DX\" -silent 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt";
                 case "scan":
                     // recon.sh may ask for confirmation; answer it from stdin
                     // so a background run does not hang waiting for a TTY.

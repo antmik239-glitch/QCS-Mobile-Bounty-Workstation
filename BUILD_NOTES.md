@@ -168,3 +168,42 @@ Note: the key from the first installed version is lost, so the first install of 
   "Run didn't finish.", discover reveals the Home Crawl button.
   Phone-side crawl NOT verified — Ant must install katana/gau and tap
   Crawl site on his phone.
+
+## v1.4.0 — dnsx + anew in discover (Batch 1 of 4, 2026-12-09)
+
+- Discover ("Run check") now returns only live, deduped hosts. Under the
+  hood (MainActivity.java, discover template): recon.sh finds candidate
+  subdomains, dnsx (`-silent`) keeps only hosts that actually resolve,
+  anew removes duplicates, and the live list is saved to
+  discovered_<domain>.txt (rewritten every run, so a repeat run never
+  shows stale hosts). The confirm dialog shows the real pipeline:
+  `./recon.sh discover <domain> | dnsx -silent | anew`.
+- If dnsx or anew is missing, Termux reports "QCS_ERROR: Missing tool:
+  dnsx and/or anew…" and exits 2, and the app says "Run didn't finish."
+  in plain English — the existing discover flow is not broken, nothing
+  else runs. The app's result parser now counts the live host lines
+  itself (deduped), and only falls back to a "Found N subdomains"
+  summary line if no host lines came back — so a stale summary can
+  never inflate the count. Results read e.g. "Found 2 live subdomains.
+  Checked with dnsx — only hosts that actually resolve, duplicates
+  removed with anew."
+- Termux install block (also in the app under Tools, with a Copy button):
+  pkg install -y golang git; mkdir -p ~/go/bin; export PATH;
+  go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest and
+  github.com/tomnomnom/anew@latest; command -v dnsx anew to check.
+  Nothing installs on its own — Ant pastes the block into Termux himself.
+  Tools tab also lists dnsx and anew with their ~/go/bin paths, and
+  dnsx/anew are out of the "check first" list (jq · gf ·
+  interactsh-client remain there).
+- Gate unchanged and fail-closed: scope verified AND domain on Approved
+  hosts, same confirm dialog. All localStorage keys unchanged, so saved
+  data survives the update. No auto-exploit, no auto-submit.
+- Verified in headless Chromium with a stubbed Termux bridge: JS clean
+  (only failure was the sandbox proxy blocking the Google Fonts fetch —
+  not app code), gate blocks with nothing sent, Fix-gate then Run check
+  sends kind=discover, stubbed discover with a stale "Found 5" summary
+  plus a duplicated host parses to "Found 2 live subdomains.", missing-
+  tool result shows "Run didn't finish.", Tools shows dnsx/anew rows and
+  the install block, Copy confirms. APK v1.4.0 (versionCode 5),
+  apksigner verify passes (v2 + v3). Phone-side discover NOT verified —
+  Ant must install dnsx/anew and tap Run check on his phone.

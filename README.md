@@ -6,7 +6,7 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 1.3.0 (versionCode 4)
+- Version: 1.4.0 (versionCode 5)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)
@@ -27,7 +27,7 @@ report drafts save on the phone (localStorage).
   is one floating pill: Recon, Targets, Findings, Reports, Tools, Settings.
 
 Other tabs keep the same plain floating-text style: Recon (9-step workflow,
-`./recon.sh discover` / `scan`, one-tap "Crawl site" (katana + gau, this host
+`./recon.sh discover` / `scan` (discover now pipes through dnsx for live hosts only + anew to remove duplicates), one-tap "Crawl site" (katana + gau, this host
 only, depth 3, rate-limited), `approved_hosts.txt` warning), Targets
 (Hyatt, scope NOT verified), Findings (5 qualification checks, severity
 separate from bounty), Reports (draft + copy, never auto-submits), Tools
