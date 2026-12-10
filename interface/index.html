@@ -215,6 +215,16 @@
   nav button svg { width:21px; height:21px; stroke:#555; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   nav button.on { color:#111; font-weight:700; }
   nav button.on svg { stroke:#111; }
+  /* ---------- Live view — see what's running, in real time ---------- */
+  .live-step { padding:11px 0; border-bottom:1px solid rgba(0,0,0,.12); font-size:14.5px; line-height:1.55; }
+  .live-step .st { font-weight:700; }
+  .live-step .st.waiting { color:#999; }
+  .live-step .st.running { color:#111; }
+  .live-step .st.done { color:#111; }
+  .live-step .st.skipped { color:#666; }
+  .live-step .cmdline { font-size:12px; color:#555; margin-top:4px; word-break:break-word; }
+  .live-log { margin-top:14px; background:#111; color:#eee; border-radius:12px; padding:14px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; line-height:1.65; white-space:pre-wrap; word-break:break-word; max-height:320px; overflow-y:auto; }
+  .live-log .demo-tag { color:#f5c542; }
   nav button.on::after { content:''; width:5px; height:5px; border-radius:50%; background:#111111; margin-top:1px; }
 </style>
 </head>
@@ -251,6 +261,7 @@
       <div class="run-bar" id="homePipeBar" hidden><i></i></div>
       <p class="run-bar-note" id="homePipeNote" hidden></p>
       <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
+      <span class="linklike" onclick="go('live')">See what's running — live log</span>
       <ul class="note-list" id="noteList"></ul>
       <span class="add-note" onclick="addNote()">+ Add note</span>
       <p class="quote">“Think like an attacker, not a scanner.”</p>
@@ -585,6 +596,25 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
     </div>
   </section>
 
+  <!-- LIVE — see what's running in the background, in real time -->
+  <section class="view legible" id="view-live">
+    <div class="wrap">
+      <h1 class="ptitle">What's running</h1>
+      <p class="psub" id="liveStatus">Nothing running right now.</p>
+      <p class="psub">This is the real log. When you tap <b>Find vulnerabilities</b>, each step shows here as it runs — the exact command, how long it's been going, and what it's printing. No more black box. In the APK, Termux only sends the output back when a step finishes, so lines appear in bursts, not letter by letter — that's a Termux limit, not the app hiding anything.</p>
+      <ul class="plain" id="liveSteps"></ul>
+      <div class="live-log" id="liveLog">No run yet. Tap Find vulnerabilities, or play the demo below to see what this screen looks like during a run.</div>
+      <button class="bigbtn" id="btnDemoLive" onclick="playLiveDemo()">Play demo run — see what it looks like</button>
+      <button class="bigbtn secondary" id="btnStopLive" onclick="stopLiveDemo()" hidden>Stop demo</button>
+      <p class="foot-note" id="liveDemoNote" hidden>DEMO — this is a mock run, not a real scan. It replays what a real run looks like, line by line, so you can see each step and tell me what to fix or add. Nothing is sent to any site.</p>
+      <span class="linklike" onclick="clearLiveLog()">Clear log</span>
+      <p class="foot-note">Tell me what you want changed here — a step you don't need, a line you want explained, a number you want shown. That note goes to me, Cosmo, and I'll change the app.</p>
+      <div class="field"><label>What to fix or add in this view</label><textarea id="liveFeedback" placeholder="e.g. show the exact file each step saves, or stop after crawl"></textarea></div>
+      <span class="linklike" onclick="saveLiveFeedback()">Save that note</span>
+      <p class="foot-note" id="liveFeedbackMsg"></p>
+    </div>
+  </section>
+
   <!-- SETTINGS -->
   <section class="view legible" id="view-settings">
     <div class="wrap">
@@ -603,7 +633,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.8.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.9.1<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -615,6 +645,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
   <button data-tab="findings" onclick="go('findings')"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4.5" ry="5.5"/><circle cx="12" cy="7.5" r="2.4"/><path d="M7.5 11L4 9M7.5 14H3.5M7.5 17l-3.5 2M16.5 11l3.5-2M16.5 14h3.5M16.5 17l3.5 2M12 5.2V3"/></svg>Findings</button>
   <button data-tab="reports" onclick="go('reports')"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg>Reports</button>
   <button data-tab="tools" onclick="go('tools')"><svg viewBox="0 0 24 24"><path d="M14 7a4 4 0 0 1 5.6-3.7l-3 3 1.4 1.4 3-3A4 4 0 0 1 17 10.5L8.5 19H5v-3.5z"/></svg>Tools</button>
+  <button data-tab="live" onclick="go('live')"><svg viewBox="0 0 24 24"><path d="M4 17l4-6 4 3 4-8 4 5"/></svg>Live</button>
   <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
 </nav>
 
@@ -1615,7 +1646,9 @@ function interpretResult(res){
   // is built from the run domain here, not trusted from the output.
   // A 403 still counts: the page exists, it just wants a login first.
   if (label.indexOf('ffuf') === 0) {
-    if (res.exitCode === -1) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    // v2.9.1: exit -1 alone is not a failure — Termux returns -1 on
+    // every run on Ant's phone. Only unfinished when nothing came back.
+    if (res.exitCode === -1 && !out.trim()) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
     if (/QCS_ERROR|Missing tool/i.test(out)) { setPlainResult('Couldn’t look for hidden pages — ffuf isn’t installed yet.', 'Install ffuf in Termux first (see Tools), then tap Find hidden pages again. Nothing ran.'); return; }
     const domain = runDomainFor(res);
     const seen = {};
@@ -1726,8 +1759,17 @@ function interpretResult(res){
   }
   // jsfind is exempt here: its own branch below tells "Run Crawl site
   // first" apart from a real failure, instead of the generic message.
-  if ((res.exitCode === -1 || /QCS_ERROR|not found|Missing tool/i.test(out)) && label.indexOf('jsfind') !== 0) {
+  // v2.9.1: exit -1 is NOT a failure by itself — Termux returns -1 on
+  // every run on Ant's phone, even runs that produced real output
+  // (Dec 10 run: all 6 steps exit -1, discover/crawl/ffuf all had
+  // output). Only "didn't finish" when there is nothing usable at
+  // all; a real QCS_ERROR / missing tool still fails the run.
+  if (/QCS_ERROR|Missing tool/i.test(out) && label.indexOf('jsfind') !== 0) {
     setPlainResult('Run didn’t finish.', 'Termux said: ' + out.split('\n').filter(l => l.trim()).slice(-1)[0].slice(0, 140));
+    return;
+  }
+  if (res.exitCode === -1 && label.indexOf('jsfind') !== 0 && !out.split('\n').some(l => l.trim() && l.indexOf('QCS_FILES:') !== 0)) {
+    setPlainResult('Run didn’t finish.', 'Termux sent nothing back. Open Termux and check it there.');
     return;
   }
   if (label.indexOf('crawl') === 0) {
@@ -1783,12 +1825,14 @@ function interpretResult(res){
   // reach the app. Everything here is a lead only.
   if (label.indexOf('jsfind') === 0) {
     const lines = out.split('\n').map(l => l.trim()).filter(l => l);
-    if (res.exitCode === -1) {
-      setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.');
-      return;
-    }
+    // v2.9.1: "no crawl results" is the real message here, not a
+    // generic failure — and exit -1 alone is not a failure (see above).
     if (lines.some(l => /No crawl results yet|No JavaScript files/i.test(l))) {
       setPlainResult('Run Crawl site first.', 'There are no JavaScript files saved yet to check. Tap Crawl site, wait for it to finish, then tap Check JavaScript for secrets.');
+      return;
+    }
+    if (res.exitCode === -1 && !lines.length) {
+      setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.');
       return;
     }
     if (lines.some(l => /QCS_ERROR|Missing tool/i.test(l))) {
@@ -1877,7 +1921,13 @@ function interpretResult(res){
   // flight, which used to drop these results or file them under the
   // wrong host.
   const domain = ((pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
-  const hosts = [...new Set(out.split('\n').map(l => l.trim()).filter(l => l && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(l) && l.toLowerCase().endsWith(domain)))];
+  // v2.9.1: pull hostnames out of ANY line, not just bare-host lines.
+  // Amass v5 prints graph edges — "www.hyatt.com (FQDN) --> cname_record
+  // --> hyattprd.g1s.edgekey.net (FQDN)" — so a whole-line match misses
+  // every host it found (Dec 10: 3 subdomains in the output, counted 0).
+  // Tokenise on anything that isn't a hostname character and keep tokens
+  // that are the domain itself or a subdomain of it.
+  const hosts = [...new Set(out.split(/[^A-Za-z0-9.-]+/).map(t => t.trim().toLowerCase()).filter(t => t && (t === domain || t.endsWith('.' + domain)) && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(t)))];
   let n = hosts.length;
   if (n === 0) {
     const m = out.match(/Found (\d+) subdomains?/i);
@@ -1892,9 +1942,107 @@ function interpretResult(res){
     setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');
   }
 }
+/* ---------- Live view (v2.9.0) — see what's running ----------
+   Real runs feed this view through logTermux() and __qcsTermuxResult()
+   below, so the step list and the log update as the pipeline goes.
+   Termux only returns output when a step finishes, so lines arrive in
+   bursts — the step name + timer are live, the output lines land per
+   step. The demo replays a full run, labelled DEMO, so Ant can see
+   the layout and say what to fix/add before any real run. */
+const LIVE_STEPS = [
+  { kind:'discover', name:'1. Discover — find subdomains', expect:'about 2–4 min' },
+  { kind:'crawl', name:'2. Crawl — follow links, list pages + JS', expect:'about 1–3 min' },
+  { kind:'ffuf', name:'3. Hidden pages — guess unlinked pages', expect:'about 2–3 min' },
+  { kind:'params', name:'4. Hidden parameters — find inputs', expect:'about 2–3 min' },
+  { kind:'jsfind', name:'5. JavaScript secrets — read the JS', expect:'about 1–2 min' },
+  { kind:'scan', name:'6. Scan — check live hosts for known bugs', expect:'about 1–2 min' },
+  { kind:'xss', name:'7. XSS — test parameters for XSS', expect:'about 2–3 min' }
+];
+let liveState = {}; // kind -> 'waiting' | 'running' | 'done' | 'skipped'
+let liveDemoTimer = null;
+function liveReset(){
+  liveState = {};
+  LIVE_STEPS.forEach(s => liveState[s.kind] = 'waiting');
+  renderLiveSteps();
+}
+function renderLiveSteps(){
+  const el = $('liveSteps'); if (!el) return;
+  el.innerHTML = LIVE_STEPS.map(s => {
+    const st = liveState[s.kind] || 'waiting';
+    const label = { waiting:'○ waiting', running:'● running…', done:'✓ done', skipped:'— skipped' }[st];
+    return '<li class="live-step"><span class="st ' + st + '">' + label + '</span> — ' + s.name + '<br><span class="cmdline">' + esc(termuxCmd(s.kind, currentDomain())) + ' · usually ' + s.expect + '</span></li>';
+  }).join('');
+}
+function liveSetStep(kind, st){ liveState[kind] = st; renderLiveSteps(); }
+function liveAppend(line){
+  const el = $('liveLog'); if (!el) return;
+  if (el.textContent.indexOf('No run yet') === 0) el.textContent = '';
+  el.textContent += line + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+function liveStatus(text){ const el = $('liveStatus'); if (el) el.textContent = text; }
+function clearLiveLog(){ const el = $('liveLog'); if (el) el.textContent = 'Log cleared.'; liveReset(); liveStatus('Nothing running right now.'); }
+function saveLiveFeedback(){
+  const v = $('liveFeedback').value.trim();
+  if (!v) { alert('Write what you want fixed or added first.'); return; }
+  notes.push({ t:'LIVE VIEW — fix/add: ' + v, scope:false }); store.set('notes', notes); renderNotes();
+  $('liveFeedback').value = '';
+  const m = $('liveFeedbackMsg'); if (m) m.textContent = 'Saved — Cosmo will see this note in Home. Tell me in chat too and I will change it.';
+}
+function stopLiveDemo(){
+  if (liveDemoTimer) { clearInterval(liveDemoTimer); liveDemoTimer = null; }
+  const d = $('btnDemoLive'); if (d) d.hidden = false;
+  const s = $('btnStopLive'); if (s) s.hidden = true;
+  const n = $('liveDemoNote'); if (n) n.hidden = true;
+  liveStatus('Demo stopped.');
+}
+function playLiveDemo(){
+  stopLiveDemo();
+  liveReset();
+  const el = $('liveLog'); if (el) el.textContent = '';
+  const n = $('liveDemoNote'); if (n) n.hidden = false;
+  const d = $('btnDemoLive'); if (d) d.hidden = true;
+  const s = $('btnStopLive'); if (s) s.hidden = false;
+  liveStatus('DEMO — mock run playing. Not a real scan, nothing sent to any site.');
+  const lines = [
+    ['discover','running','$ ./recon.sh discover www.hyatt.com'],
+    ['discover',null,'subfinder: checking public sources…'],
+    ['discover',null,'subfinder: found en.www.hyatt.com, blogo.www.hyatt.com, homepage2.www.hyatt.com'],
+    ['discover',null,'amass: checking more sources… (slow, up to 3 min)'],
+    ['discover',null,'dnsx: kept only hosts that actually resolve — 4 live'],
+    ['discover','done','✓ Discover done — 4 live subdomains. Saved to recon_www.hyatt.com/subdomains.txt'],
+    ['crawl','running','$ katana -u https://www.hyatt.com -d 3 -jc'],
+    ['crawl',null,'katana: following links… 12 pages, 8 JavaScript files'],
+    ['crawl',null,'gau: + 23 old URLs from web archives'],
+    ['crawl','done','✓ Crawl done — 35 URLs, 8 JS files. Saved to crawl_www.hyatt.com/'],
+    ['ffuf','running','$ ffuf -u https://www.hyatt.com/FUZZ -w common-paths.txt -rate 10'],
+    ['ffuf','done','✓ Hidden pages done — 2 found: /api/v2, /login'],
+    ['params','running','$ ParamSpider + Arjun — mining archives, then testing the site'],
+    ['params','done','✓ Hidden parameters done — 3 found: ?id=, ?search=, ?lang='],
+    ['jsfind','running','$ jsluice — reading the real JavaScript'],
+    ['jsfind',null,'jsluice: 14 endpoints built while the app runs, 1 possible secret'],
+    ['jsfind','done','✓ JavaScript done — 14 endpoints, 1 possible secret (check it by hand)'],
+    ['scan','running','$ httpx + nuclei — live check + known-bug check'],
+    ['scan',null,'httpx: 403 from Hyatt — site blocked the check, not a bug'],
+    ['scan','done','✓ Scan done — 0 confirmed, 1 blocked (403)'],
+    ['xss','running','$ dalfox — testing ?search= for XSS'],
+    ['xss','done','✓ XSS done — 0 found.'],
+    [null,null,'— DEMO finished. A real run looks like this, step by step. Tell me what to fix or add. —']
+  ];
+  let i = 0;
+  liveDemoTimer = setInterval(() => {
+    if (i >= lines.length) { stopLiveDemo(); liveStatus('DEMO finished — mock run only. Tell me what to fix or add.'); return; }
+    const [kind, st, text] = lines[i++];
+    if (kind && st) liveSetStep(kind, st);
+    if (text) liveAppend(text);
+  }, 900);
+}
 function logTermux(kind, domain, text){
   const line = '[' + new Date().toLocaleTimeString() + '] ' + kind + ' ' + domain + ' — ' + text + '\n';
   const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + line;
+  liveAppend(line.trim());
+  if (LIVE_STEPS.some(s => s.kind === kind)) liveSetStep(kind, 'running');
+  liveStatus('Running: ' + (runKindLabel(kind) || kind) + ' on ' + domain + '…');
 }
 window.__qcsTermuxResult = function(res){
   try {
@@ -1905,6 +2053,9 @@ window.__qcsTermuxResult = function(res){
     const out = (res.stdout || '') + (res.stderr ? '\n[stderr]\n' + res.stderr : '');
     const head = '[' + (res.label || 'termux') + '] exit ' + res.exitCode + (res.err && res.err !== -1 ? ' — Termux error: ' + (res.errmsg || res.err) : '') + '\n';
     const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + head + out + '\n';
+    liveAppend(head.trim() + '\n' + (out || '').slice(0, 2000));
+    if (finishedRun && finishedRun.kind) liveSetStep(finishedRun.kind, 'done');
+    if (!pipe) liveStatus('Last step finished — ' + (finishedRun ? (runKindLabel(finishedRun.kind) || finishedRun.kind) : 'run') + '. See Results for what it found.');
     if (res.stdoutOriginalLength) logTermux('note', '', 'Output was truncated by Termux (original length ' + res.stdoutOriginalLength + '). Full results are in Termux under recon_<domain>/');
     interpretResult(res);
     appendRunDuration(dur);
@@ -2233,7 +2384,7 @@ function clearRunHistory(){
    draggable in both states and its position still persists in
    qcs:navPos. Collapsed/expanded state persists in qcs:navCollapsed. */
 let navCollapsed = store.get('navCollapsed', false);
-const NAV_LABELS = { home:'Home', recon:'Recon', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings', idor:'Test for IDOR' };
+const NAV_LABELS = { home:'Home', recon:'Recon', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings', idor:'Test for IDOR', live:'Live' };
 function applyNavCollapsed(collapsed){
   navCollapsed = collapsed;
   const navEl = $('nav'), tog = $('navToggle');
@@ -2474,7 +2625,7 @@ $('toolList').innerHTML = [
 renderNotes(); renderTargets(); renderFindings(); renderChecks(); renderIdor();
 const _savedDraft = store.get('reportDraft', '');
 if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
-renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();
+renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults(); liveReset();
 // v2.8.0: if a full "Find vulnerabilities" run finished before, show
 // its plain-English summary again — only when there are results to
 // back it up, so a fresh install never shows a stale summary.

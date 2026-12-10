@@ -700,7 +700,7 @@ public class MainActivity extends Activity {
                             + "echo 'QCS_ERROR: Missing tool: katana and gau. In Termux run: go install github.com/projectdiscovery/katana/cmd/katana@latest && go install github.com/lc/gau/v2/cmd/gau@latest'; exit 2; fi; "
                             + "if [ -x \"$KA\" ]; then timeout 300 \"$KA\" -u https://" + domain
                             + " -fs fqdn -d 3 -jc -jsl -kf all -rl 5 -ct 4m -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
-                            + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
+                            + "if [ -x \"$GA\" ]; then timeout 120 \"$GA\" " + domain
                             + " 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
                             + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt';";
                 case "crawl-headless":
@@ -733,7 +733,7 @@ public class MainActivity extends Activity {
                             + "else echo 'QCS_NOTE|Headless crawl found nothing — falling back to the normal crawl.'; fi; "
                             + "timeout 300 \"$KA\" -u https://" + domain + " -fs fqdn -d 3 -jc -jsl -kf all -rl 5 -ct 4m -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; "
                             + "else echo 'QCS_NOTE|Headless needs katana and Chrome — katana is missing, so this run is gau only.'; fi; fi; "
-                            + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
+                            + "if [ -x \"$GA\" ]; then timeout 120 \"$GA\" " + domain
                             + " 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
                             + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/katana-headless.txt crawl_" + domain + "/gau.txt';";
                 case "jsfind":
