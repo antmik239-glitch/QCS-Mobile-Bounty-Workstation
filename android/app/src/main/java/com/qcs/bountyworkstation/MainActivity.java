@@ -391,7 +391,7 @@ public class MainActivity extends Activity {
         /**
          * Run one whitelisted recon command in Termux.
          *
-         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | jsfind | ffuf | params | xss | update-templates
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | crawl-headless | jsfind | ffuf | params | xss | update-templates
          * @param domain      exact hostname, must be on approvedHosts
          *                    (ignored for update-templates — it touches no host)
          * @param approvedJson JSON array of approved exact hostnames
@@ -627,6 +627,12 @@ public class MainActivity extends Activity {
                     // then read BACK FROM THE FILE through dnsx (live only) and anew
                     // (deduped) — never from a pipe, so the v1.9.1 empty-result bug
                     // cannot recur. The live list is saved to discovered_<domain>.txt.
+                    // v2.7.0: the final dnsx step also gets -wd <domain>, so fake
+                    // wildcard hosts (names that only resolve because the domain
+                    // answers every name) are dropped and only real hosts stay.
+                    // Note: Ant's empty discovered file on Dec 9 was more likely
+                    // Termux DNS failing than a wildcard — this is not a fix for
+                    // that, it just keeps the list clean.
                     return "DX=$(command -v dnsx || echo " + DNSX + "); "
                             + "AN=$(command -v anew || echo " + ANEW + "); "
                             + "AM=$(command -v amass || echo " + AMASS + "); "
@@ -640,7 +646,7 @@ public class MainActivity extends Activity {
                             + "\"$DX\" -d " + domain + " -w \"$WL\" -silent 2>/dev/null > recon_" + domain + "/bruteforce.txt || true; "
                             + "cat recon_" + domain + "/subdomains.txt recon_" + domain + "/amass.txt recon_" + domain + "/bruteforce.txt 2>/dev/null | sort -u > recon_" + domain + "/all-subdomains.txt; "
                             + "if [ -s recon_" + domain + "/all-subdomains.txt ]; then "
-                            + "cat recon_" + domain + "/all-subdomains.txt | \"$DX\" -silent 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt; "
+                            + "cat recon_" + domain + "/all-subdomains.txt | \"$DX\" -silent -wd " + domain + " 2>/dev/null | \"$AN\" | tee discovered_" + domain + ".txt; "
                             + "echo 'QCS_FILES: recon_" + domain + "/all-subdomains.txt recon_" + domain + "/amass.txt recon_" + domain + "/bruteforce.txt discovered_" + domain + ".txt'; "
                             + "else echo 'QCS_ERROR: no subdomains found from any source — subfinder, amass and brute-force all came back empty'; exit 2; fi";
                 case "scan":
@@ -678,19 +684,58 @@ public class MainActivity extends Activity {
                     // URLs for the same host, filtered to the exact host
                     // (://<domain>/ — a plain substring match would also
                     // admit sibling subdomains such as en.<domain>).
-                    // No other domains. Output is capped (head -n 200 each)
-                    // Termux result limit is not blown; full lists stay in
-                    // Termux under crawl_<domain>/.
+                    // v2.7.0: -kf all also crawls robots.txt + sitemap.xml,
+                    // -jsl runs katana's built-in jsluice parsing (deep JS
+                    // endpoint parsing — memory intensive, no extra install),
+                    // and -ct 4m plus timeout 300 bound the whole crawl so a
+                    // stuck crawl on a 403/WAF site ends in ~5 minutes
+                    // instead of hanging for 10. No other domains. Output is
+                    // capped (head -n 200 each) so Termux's result limit is
+                    // not blown; full lists stay in Termux under
+                    // crawl_<domain>/.
                     return "mkdir -p crawl_" + domain + "; "
                             + "KA=$(command -v katana || echo " + KATANA + "); "
                             + "GA=$(command -v gau || echo " + GAU + "); "
                             + "if [ ! -x \"$KA\" ] && [ ! -x \"$GA\" ]; then "
                             + "echo 'QCS_ERROR: Missing tool: katana and gau. In Termux run: go install github.com/projectdiscovery/katana/cmd/katana@latest && go install github.com/lc/gau/v2/cmd/gau@latest'; exit 2; fi; "
-                            + "if [ -x \"$KA\" ]; then \"$KA\" -u https://" + domain
-                            + " -fs fqdn -d 3 -jc -rl 5 -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
+                            + "if [ -x \"$KA\" ]; then timeout 300 \"$KA\" -u https://" + domain
+                            + " -fs fqdn -d 3 -jc -jsl -kf all -rl 5 -ct 4m -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
                             + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
                             + " 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
                             + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt';";
+                case "crawl-headless":
+                    // Headless crawl (v2.7.0, opt-in only, off by default):
+                    // katana drives a real Chrome so SPAs render and lazy
+                    // content loads (-max-scroll-steps 5 scrolls lazy
+                    // sections). Needs Chrome in Termux (pkg install
+                    // chromium) — katana uses it with -sc (system chrome)
+                    // and -nos (no sandbox, which fails on Android).
+                    // Same scope/rate/depth rules as the normal crawl
+                    // (-fs fqdn, -d 3, -rl 5, -ct 4m, timeout 300).
+                    // If Chrome is missing, katana is missing, or the
+                    // headless run comes back empty, it falls back to the
+                    // normal crawl and says so with a QCS_NOTE — it never
+                    // hangs and never leaves Ant with no result. The app
+                    // reads the QCS_NOTE and says which mode found the
+                    // results in plain English.
+                    return "mkdir -p crawl_" + domain + "; "
+                            + "KA=$(command -v katana || echo " + KATANA + "); "
+                            + "GA=$(command -v gau || echo " + GAU + "); "
+                            + "if [ ! -x \"$KA\" ] && [ ! -x \"$GA\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: katana and gau. In Termux run: go install github.com/projectdiscovery/katana/cmd/katana@latest && go install github.com/lc/gau/v2/cmd/gau@latest'; exit 2; fi; "
+                            + "CH=$(command -v chromium || command -v chromium-browser || command -v google-chrome || command -v google-chrome-stable || true); "
+                            + "HL_OK=0; "
+                            + "if [ -x \"$KA\" ] && [ -n \"$CH\" ]; then timeout 300 \"$KA\" -u https://" + domain
+                            + " -hl -sc -nos -max-scroll-steps 5 -kf all -jsl -fs fqdn -d 3 -jc -rl 5 -ct 4m -silent 2>/dev/null | tee crawl_" + domain + "/katana-headless.txt | head -n 200; "
+                            + "if [ -s crawl_" + domain + "/katana-headless.txt ]; then HL_OK=1; echo 'QCS_NOTE|Headless crawl worked — these pages only show up after JavaScript runs.'; fi; fi; "
+                            + "if [ \"$HL_OK\" = \"0\" ]; then "
+                            + "if [ -x \"$KA\" ]; then if [ -z \"$CH\" ]; then echo 'QCS_NOTE|No Chrome found in Termux — headless needs it (pkg install chromium). Falling back to the normal crawl.'; "
+                            + "else echo 'QCS_NOTE|Headless crawl found nothing — falling back to the normal crawl.'; fi; "
+                            + "timeout 300 \"$KA\" -u https://" + domain + " -fs fqdn -d 3 -jc -jsl -kf all -rl 5 -ct 4m -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; "
+                            + "else echo 'QCS_NOTE|Headless needs katana and Chrome — katana is missing, so this run is gau only.'; fi; fi; "
+                            + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
+                            + " 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
+                            + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/katana-headless.txt crawl_" + domain + "/gau.txt';";
                 case "jsfind":
                     // Deep JavaScript check (v2.0.0, real parser in v2.4.0):
                     // reads the JavaScript files the crawl already

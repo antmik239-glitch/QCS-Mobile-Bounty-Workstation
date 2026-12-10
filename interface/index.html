@@ -264,6 +264,8 @@
       <button class="bigbtn" id="btnRunCheck2" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
       <button class="bigbtn secondary" id="btnCrawl2" onclick="oneTapCrawl()">Crawl site</button>
+      <label class="psub" style="display:block;margin-top:8px"><input type="checkbox" id="crawlHeadless" onchange="saveHeadlessPref()"> Headless crawl — use a real browser (sees pages a plain crawl misses)</label>
+      <p class="psub" id="headlessWarn" hidden>Headless needs Chrome and may be too heavy / may not work on your phone — try it, and if it fails, turn it off and use the normal crawl. Install Chrome in Termux first: <span class="mono">pkg install chromium</span>. If headless fails, the app falls back to the normal crawl on its own and says so.</p>
       <button class="bigbtn secondary" id="btnJsFind2" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
       <button class="bigbtn secondary" id="btnFfuf2" onclick="oneTapFfuf()">Find hidden pages</button>
       <button class="bigbtn secondary" id="btnParams2" onclick="oneTapParams()">Find hidden parameters</button>
@@ -461,6 +463,9 @@ command -v katana gau
 ls -l ~/go/bin/katana ~/go/bin/gau</pre>
       <span class="linklike" onclick="copyCrawlInstall()">Copy install block</span>
       <p class="foot-note" id="crawlInstallMsg"></p>
+      <p class="psub">The crawl now also checks robots.txt and sitemap.xml and parses JavaScript deeply (katana’s own -kf all and -jsl — built into katana, nothing extra to install), and it stops after about 5 minutes so a crawl stuck on a site that blocks it ends with a message instead of hanging.</p>
+      <p class="psub">Headless crawl (optional, off by default) — katana drives a real Chrome browser, so it sees pages on JavaScript-heavy sites (Hyatt, Unity store, Confluence) that a plain crawl misses. It needs Chrome in Termux first: <span class="mono">pkg install chromium</span>. Turn it on with the checkbox under Crawl site in Recon. Headless needs Chrome and may be too heavy / may not work on your phone — try it, and if it fails, turn it off and use the normal crawl. If headless fails, the app falls back to the normal crawl on its own and says so.</p>
+      <p class="psub">GraphQL — a later item, not a button yet: if a target turns out to run GraphQL, graphw00f (finds out if a site runs GraphQL and how it is set up) and clairvoyance (reads a GraphQL schema) are the tools for it. Nothing to install for them now.</p>
       <p class="psub">Real JavaScript analysis — install jsluice in Termux first (paste this whole block into Termux). jsluice (BishopFox) reads the actual JavaScript — not just text — so it finds endpoints built while the app runs (string concatenation, fetch() calls, query and body parameters) that a plain text search misses, plus secrets with the code around them. If jsluice is not installed, Check JavaScript for secrets still works — it just uses the built-in pattern check and says so plainly.</p>
       <pre class="mono" id="jsluiceInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
 mkdir -p ~/go/bin
@@ -480,6 +485,7 @@ command -v dnsx anew
 ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <span class="linklike" onclick="copyDnsxInstall()">Copy install block</span>
       <p class="foot-note" id="dnsxInstallMsg"></p>
+      <p class="psub">Run check also drops fake wildcard hosts now (dnsx checks the domain for wildcards and drops names that only resolve because the domain answers every name). Note: the empty discovered file on Dec 9 was more likely Termux DNS failing than a wildcard — this just keeps the list clean, it is not a fix for that.</p>
       <p class="psub">More subdomains — install amass in Termux first (paste this whole block into Termux). Amass is big and slow to build, so give it a few minutes. It checks a lot of sources at once, so Run check finds more subdomains. If amass is not installed, Run check still works — it just skips the amass step. Amass v5 works differently from the old version: it saves everything it finds in its own database on your phone, and Run check reads the names back out of it — that is why the app runs <span class="mono">amass enum</span> first and then <span class="mono">amass subs -names</span> to get the list. Passive is the default in v5, so it only reads public sources and touches nothing on the target.</p>
       <pre class="mono" id="amassInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
 mkdir -p ~/go/bin
@@ -590,7 +596,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.6.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.7.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -998,6 +1004,7 @@ const RUN_EXPECTED = {
   'discover': { sec: 180, label: 'about 2–4 minutes — amass checks a lot of sources' },
   'scan': { sec: 90, label: 'about 1–2 minutes' },
   'crawl': { sec: 120, label: 'about 1–3 minutes' },
+  'crawl-headless': { sec: 240, label: 'about 3–5 minutes — a real browser is slower than a plain crawl' },
   'jsfind': { sec: 120, label: 'about 1–3 minutes' },
   'ffuf': { sec: 90, label: 'about 1–2 minutes' },
   'params': { sec: 240, label: 'about 3–5 minutes — ParamSpider checks web archives first, then Arjun tests the site itself' },
@@ -1073,7 +1080,8 @@ function termuxCmd(kind, domain){
   if (kind === 'subfinder') return 'subfinder -all -d ' + domain + ' -silent';
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title -tech-detect -server -content-length -ip -cname';
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
-  if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
+  if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only — now also checks robots.txt + sitemap.xml and parses JavaScript deeply; stops after about 5 minutes so a stuck crawl ends instead of hanging)';
+  if (kind === 'crawl-headless') return 'katana headless crawl ' + domain + ' (a real Chrome browser, depth 3, rate-limited, this host only — sees pages a plain crawl misses; falls back to the normal crawl on its own if Chrome is missing or headless finds nothing; stops after about 5 minutes). Headless needs Chrome in Termux (pkg install chromium) and may be too heavy for a phone — if it fails, turn the toggle off and use the normal crawl.';
   if (kind === 'jsfind') return 'Check JavaScript with jsluice (real JavaScript parser — finds endpoints built while the app runs) + source-map check + the built-in pattern check (this host only — reads files already saved in Termux, touches no other site)';
   if (kind === 'ffuf') return 'ffuf -u https://' + domain + '/FUZZ -w ~/QCS-Bounty/wordlists/common-paths.txt -mc 200,204,301,302,307,308,401,403 -rate 10 (tries common hidden page names, rate-limited, this host only)';
   if (kind === 'params') return 'ParamSpider (web archives only — no traffic to the site) + Arjun GET/POST/JSON --ratelimit 5 on ' + domain + ' (active, rate-limited, this host only)';
@@ -1152,14 +1160,26 @@ function oneTapScan(){
 function showCrawlBtn(show){
   ['btnCrawl','btnCrawl2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
 }
+/* ---------- headless crawl toggle (v2.7.0) ----------
+   Off by default, saved on the phone (qcs:crawlHeadless — new key,
+   all existing keys unchanged). The warning shows only while it is
+   on. oneTapCrawl reads the stored pref, so the Home button follows
+   the same choice as the Recon toggle. */
+function saveHeadlessPref(){
+  const el = $('crawlHeadless');
+  const on = !!(el && el.checked);
+  store.set('crawlHeadless', on);
+  const w = $('headlessWarn'); if (w) w.hidden = !on;
+}
 function oneTapCrawl(){
   const domain = currentDomain(); resetResultsFor(domain);
   const blocked = gateBlockReason(domain);
   if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
   if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Crawl site there. The website cannot run Termux.'); return; }
   showGateFix(false);
-  setPlainResult('Crawling ' + domain + '…', 'Following links and JavaScript on this host only, rate-limited. This can take a minute. Results show here.');
-  runInTermux('crawl', domain, true);
+  const headless = store.get('crawlHeadless', false);
+  setPlainResult('Crawling ' + domain + '…', headless ? 'Headless crawl — a real browser, so it sees pages a plain crawl misses. This can take a few minutes. If it fails, it falls back to the normal crawl on its own. Results show here.' : 'Following links and JavaScript on this host only, rate-limited. This can take a minute. Results show here.');
+  runInTermux(headless ? 'crawl-headless' : 'crawl', domain, true);
 }
 /* ---------- deep JavaScript check: secrets + API endpoints ----------
    Reads the JavaScript files the crawl already downloaded into Termux
@@ -1526,13 +1546,21 @@ function interpretResult(res){
     const js = urls.filter(u => /\.js(\?|#|$)/i.test(u));
     const api = urls.filter(u => /\/(api|graphql|rest|v1|v2|v3|auth|oauth|internal)\b|\.json(\?|#|$)/i.test(u));
     const params = urls.filter(u => u.indexOf('?') !== -1);
+    // v2.7.0: the shell template says which mode produced these
+    // results with a QCS_NOTE line — headless worked, or it fell back
+    // to the normal crawl. Say so plainly in the result text, so the
+    // JS/API lists carry a note on which mode found them.
+    const notes = out.split('\n').map(l => l.trim()).filter(l => l.indexOf('QCS_NOTE|') === 0).map(l => l.slice(9));
+    let modeNote = '';
+    if (notes.some(n => /Headless crawl worked/i.test(n))) modeNote = ' Found with the headless crawl (a real browser) — these pages only show up after JavaScript runs.';
+    else if (notes.some(n => /Falling back/i.test(n))) modeNote = ' Headless didn’t work on this phone, so it fell back to the normal crawl — these results are from the normal crawl.';
     const list = $('crawlList');
     if (urls.length === 0) {
-      setPlainResult('Nothing found yet.', 'The site may be blocking the crawl, or katana / gau is not installed yet — check Tools for the install block.');
+      setPlainResult('Nothing found yet.', 'The site may be blocking the crawl, or katana / gau is not installed yet — check Tools for the install block.' + modeNote);
       if (list) list.hidden = true;
       return;
     }
-    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything. Full lists saved in Termux under crawl_' + domain + '/.' + (dropped.length ? ' Left out ' + dropped.length + ' address' + (dropped.length > 1 ? 'es' : '') + ' from other hosts — only this host counts.' : ''));
+    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything. Full lists saved in Termux under crawl_' + domain + '/.' + (dropped.length ? ' Left out ' + dropped.length + ' address' + (dropped.length > 1 ? 'es' : '') + ' from other hosts — only this host counts.' : '') + modeNote);
     mergeInto(results.js, js, 100); mergeInto(results.api, api, 100); saveResults(); renderResults();
     crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
     if (params.length) { paramsDone = true; store.set('paramsDone', true); showXssBtn(true); }
@@ -1823,7 +1851,7 @@ const RUN_HISTORY_KEY = 'runHistory';
 const RUN_HISTORY_MAX = 20;
 function getRunHistory(){ return store.get(RUN_HISTORY_KEY, []); }
 function runKindLabel(kind){
-  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', xss:'Check for XSS', 'verify-secret':'Check if key is live', 'update-templates':'Update scanner checks' }[kind] || kind;
+  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', 'crawl-headless':'Crawl site (headless)', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', xss:'Check for XSS', 'verify-secret':'Check if key is live', 'update-templates':'Update scanner checks' }[kind] || kind;
 }
 function countResult(res, domain){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
@@ -2227,6 +2255,7 @@ $('toolList').innerHTML = [
   ['anew','/data/data/com.termux/files/home/go/bin/anew'],
   ['katana','/data/data/com.termux/files/home/go/bin/katana'],
   ['gau','/data/data/com.termux/files/home/go/bin/gau'],
+  ['chromium','/data/data/com.termux/files/usr/bin/chromium'],
   ['amass','/data/data/com.termux/files/home/go/bin/amass'],
   ['ffuf','/data/data/com.termux/files/home/go/bin/ffuf'],
   ['paramspider','/data/data/com.termux/files/usr/bin/paramspider'],
@@ -2244,6 +2273,7 @@ renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); 
 recoverLastResult(); // Batch 2: show a finished run's saved result if the app was killed mid-run
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); showFfufBtn(true); showParamsBtn(true); }
 if (crawlDone) showJsFindBtn(true);
+const _hl = $('crawlHeadless'); if (_hl) { _hl.checked = store.get('crawlHeadless', false); const _hw = $('headlessWarn'); if (_hw) _hw.hidden = !_hl.checked; } // v2.7.0: restore the headless toggle (off by default)
 if (paramsDone) showXssBtn(true);
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
