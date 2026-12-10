@@ -266,6 +266,7 @@
       <div id="resultsView">
         <p class="plain-result" id="resultsSummary">No results yet.</p>
         <p class="plain-result-sub" id="resultsSub">Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, and any possible secrets — so you can see it all at a glance.</p>
+        <p class="plain-result-sub" id="resultsTech" hidden></p>
         <div class="res-group" id="resGroupSub">
           <p class="res-head" onclick="toggleResGroup('resGroupSub')">Live subdomains (<span id="resCountSub">0</span>)</p>
           <ul class="res-list" id="resListSub"><li class="res-empty">Nothing yet — tap Run check.</li></ul>
@@ -400,15 +401,43 @@ command -v dnsx anew
 ls -l ~/go/bin/dnsx ~/go/bin/anew</pre>
       <span class="linklike" onclick="copyDnsxInstall()">Copy install block</span>
       <p class="foot-note" id="dnsxInstallMsg"></p>
-      <p class="psub">More subdomains — install amass in Termux first (paste this whole block into Termux). Amass is big and slow to build, so give it a few minutes. It checks a lot of sources at once, so Run check finds more subdomains. If amass is not installed, Run check still works — it just skips the amass step.</p>
+      <p class="psub">More subdomains — install amass in Termux first (paste this whole block into Termux). Amass is big and slow to build, so give it a few minutes. It checks a lot of sources at once, so Run check finds more subdomains. If amass is not installed, Run check still works — it just skips the amass step. Amass v5 works differently from the old version: it saves everything it finds in its own database on your phone, and Run check reads the names back out of it — that is why the app runs <span class="mono">amass enum</span> first and then <span class="mono">amass subs -names</span> to get the list. Passive is the default in v5, so it only reads public sources and touches nothing on the target.</p>
       <pre class="mono" id="amassInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
 mkdir -p ~/go/bin
 export PATH="$HOME/go/bin:$PATH"
-go install github.com/owasp-amass/amass/v4/cmd/amass@latest
+go install github.com/owasp-amass/amass/v5/cmd/amass@latest
 command -v amass
 ls -l ~/go/bin/amass</pre>
       <span class="linklike" onclick="copyAmassInstall()">Copy install block</span>
       <p class="foot-note" id="amassInstallMsg"></p>
+      <p class="psub">More subdomains from subfinder — free API keys (one-time setup, no cost). Subfinder asks public sources for subdomains. Without any keys it checks about 60% of its sources — the free ones that answer without a login. With free keys it checks about 85–90%, because several good sources only answer when you are signed in. The keys go in a file in Termux, not in this app — the app never sees or stores any key. You only need the ones you want; even one or two help. Run check already uses <span class="mono">subfinder -all</span> (every source, slower but fuller) — the keys just unlock the sources that need them.</p>
+      <p class="psub">Where to get each free key — sign up (free), copy the key, paste it into the file below:</p>
+      <ul class="plain">
+        <li><b>Chaos</b> — free for bounty hunters — chaos.projectdiscovery.io</li>
+        <li><b>Censys</b> — 250 free lookups a month — search.censys.io, then Account</li>
+        <li><b>GitHub</b> — free personal token — github.com/settings/tokens (just needs public access)</li>
+        <li><b>SecurityTrails</b> — 50 free lookups a month — securitytrails.com</li>
+        <li><b>VirusTotal</b> — free tier — virustotal.com</li>
+      </ul>
+      <p class="psub">Then, in Termux, paste this whole block (replace the YOUR_… placeholders with your real keys, and delete the lines for keys you do not have — the file still works with only some of them):</p>
+      <pre class="mono" id="subfinderKeys" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">mkdir -p ~/.config/subfinder
+cat &gt; ~/.config/subfinder/provider-config.yaml &lt;&lt;'EOF'
+chaos:
+  - YOUR_CHAOS_KEY
+censys:
+  - YOUR_CENSYS_ID:YOUR_CENSYS_SECRET
+github:
+  - YOUR_GITHUB_TOKEN
+securitytrails:
+  - YOUR_SECURITYTRAILS_KEY
+virustotal:
+  - YOUR_VIRUSTOTAL_KEY
+EOF
+chmod 600 ~/.config/subfinder/provider-config.yaml
+subfinder -d www.hyatt.com -all -silent | head</pre>
+      <span class="linklike" onclick="copySubfinderKeys()">Copy setup block</span>
+      <p class="foot-note" id="subfinderKeysMsg"></p>
+      <p class="foot-note">Keep this file private — it holds your keys. Never share it, screenshot it, or paste it anywhere else. If a key stops working, get a fresh one from that site and replace just that line.</p>
       <p class="psub">Wordlist brute-force — no install needed. The app builds its own list of common subdomain names (api, admin, dev, staging…) inside Termux every time Run check runs, and tries each one with dnsx.</p>
       <p class="foot-note">Check compatibility, purpose and the program's testing rules first:<br>jq · gf · interactsh-client</p>
     </div>
@@ -432,7 +461,7 @@ ls -l ~/go/bin/amass</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.1.2<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.2.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -473,14 +502,15 @@ let pendingRun = null; // kind + domain of the run whose result we are waiting f
    to a different target clears it so you never see another host's
    results. The raw run log stays underneath for reference only — the
    results are what you read. */
-let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [] });
+let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [] });
 let crawlDone = store.get('crawlDone', false);
 function saveResults(){ store.set('results', results); }
 function resetResultsFor(domain){
   if (results.domain !== domain) {
-    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [] };
+    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [] };
     saveResults();
   }
+  if (!results.tech) { results.tech = []; saveResults(); } // v2.2.0: older saved results have no tech field
 }
 function mergeInto(list, items, max){
   items.forEach(it => { if (it && list.indexOf(it) === -1) list.push(it); });
@@ -525,6 +555,18 @@ function renderResults(){
   const homeLine = $('homeResultsLine');
   if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nSec + ' possible secrets.';
   const homeLink = $('homeResultsLink'); if (homeLink) homeLink.hidden = total === 0;
+  // v2.2.0: detected tech stack, in plain English — what the site runs on.
+  const techEl = $('resultsTech');
+  if (techEl) {
+    const tech = (results.tech || []);
+    if (tech.length) {
+      techEl.hidden = false;
+      techEl.textContent = 'Runs on: ' + tech.join(', ') + '.';
+    } else {
+      techEl.hidden = true;
+      techEl.textContent = '';
+    }
+  }
   const fill = (countId, listId, items, emptyText, itemHtml) => {
     const c = $(countId); if (c) c.textContent = items.length;
     const l = $(listId); if (!l) return;
@@ -635,8 +677,8 @@ const IN_APP = !!(window.QCS && window.QCS.termuxRun);
 function termuxCmd(kind, domain){
   if (kind === 'discover') return './recon.sh discover ' + domain + ' + amass (more sources) + wordlist brute-force — then live hosts only (dnsx + anew)';
   if (kind === 'scan') return './recon.sh scan ' + domain + '  (rate-limited, approved hosts only)';
-  if (kind === 'subfinder') return 'subfinder -d ' + domain + ' -silent';
-  if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title';
+  if (kind === 'subfinder') return 'subfinder -all -d ' + domain + ' -silent';
+  if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title -tech-detect -server -content-length -ip -cname';
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
   if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
   if (kind === 'jsfind') return 'Search the JavaScript files from the crawl for API endpoints and secrets (this host only — reads files already saved in Termux, touches no other site)';
@@ -775,6 +817,40 @@ function copyAmassInstall(){
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
   const m = $('amassInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
 }
+function copySubfinderKeys(){
+  const el = $('subfinderKeys');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('subfinderKeysMsg'); if (m) m.textContent = 'Copied. Paste it into Termux — replace the YOUR_… placeholders with your real keys first.';
+}
+/* ---------- httpx tech-detect parsing (v2.2.0) ----------
+   httpx prints one line per host: url [status] [title] [tech, …]
+   [server] [content-length] [ip] [cname]. The bracket groups after
+   the title are classified by shape, so the order does not matter:
+   an IP address is the IP, a plain number is the content length, a
+   lowercase hostname is the CNAME, a name with a version slash
+   (nginx/1.25) is the server, and whatever is left, comma-separated,
+   is the tech stack. A 403 or 401 is NOT a dead end: it means the site
+   answered but wants a login first — a live app behind auth. */
+function parseHttpxLine(line){
+  const m = line.trim().match(/^(https?:\/\/\S+)\s*((?:\[[^\]]*\]\s*)+)$/);
+  if (!m) return null;
+  const groups = (m[2].match(/\[[^\]]*\]/g) || []).map(g => g.slice(1, -1).trim());
+  if (!groups.length || !/^\d{3}$/.test(groups[0])) return null;
+  const out = { url: m[1], status: groups[0], title: groups[1] || '', tech: [], server: '', contentLength: '', ip: '', cname: '' };
+  groups.slice(2).forEach(g => {
+    if (!g) return;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(g)) { out.ip = g; return; }
+    if (/^\d+$/.test(g)) { out.contentLength = g; return; }
+    if (/^[a-z][a-z0-9.-]*\.[a-z]{2,}$/.test(g)) { out.cname = g; return; } // lowercase hostname only — "ASP.NET" is tech, not a CNAME
+    if (/^[A-Za-z][A-Za-z0-9+.-]*\/[0-9]/.test(g)) { out.server = g; return; }
+    g.split(',').map(t => t.trim()).filter(t => t).forEach(t => { if (out.tech.indexOf(t) === -1) out.tech.push(t); });
+  });
+  return out;
+}
+function techSentence(tech){
+  if (!tech || !tech.length) return '';
+  return 'Runs on ' + tech.join(', ') + '.';
+}
 function interpretResult(res){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
@@ -788,17 +864,47 @@ function interpretResult(res){
     return;
   }
   const isScan = label.indexOf('scan') === 0;
+  // httpx — one probe line per host. Show the status and the tech
+  // stack in plain English, and save the tech in Results so it stays
+  // visible. A 403/401 means the site answered but wants a login —
+  // a live app behind auth, not a dead end.
+  if (label.indexOf('httpx') === 0) {
+    if (res.exitCode === -1) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    const probe = out.split('\n').map(parseHttpxLine).filter(p => p);
+    if (!probe.length) {
+      setPlainResult('Run didn’t finish.', 'Termux said: ' + out.split('\n').filter(l => l.trim()).slice(-1)[0].slice(0, 140));
+      return;
+    }
+    const p = probe[0];
+    if (p.tech.length) { mergeInto(results.tech, p.tech, 20); saveResults(); renderResults(); }
+    const details = (p.title ? 'Page title: ' + p.title + '. ' : '')
+      + (p.server ? 'Server: ' + p.server + '. ' : '')
+      + (p.ip ? 'IP: ' + p.ip + '. ' : '')
+      + (p.cname ? 'Points to: ' + p.cname + '. ' : '');
+    if (p.status === '403' || p.status === '401') {
+      setPlainResult('Site is live, but it wants a login first (' + p.status + ') — a live app behind auth, not a dead end.', (p.tech.length ? techSentence(p.tech) + ' ' : '') + details + 'The site answered, so it is up — it just will not show its pages without signing in. That is normal for members-only pages. Do not chase a ' + p.status + ' as a vulnerability.');
+      return;
+    }
+    setPlainResult('Site is live (' + p.status + ').' + (p.tech.length ? ' ' + techSentence(p.tech) : ''), details + 'Tech stack saved in Results below.');
+    return;
+  }
+  if (isScan) {
+    // A scan run may include httpx probe lines (recon.sh scan probes
+    // the host too) — pull the tech stack out of them the same way.
+    const techNames = [];
+    out.split('\n').map(parseHttpxLine).filter(p => p).forEach(p => p.tech.forEach(t => { if (techNames.indexOf(t) === -1) techNames.push(t); }));
+    if (techNames.length) { mergeInto(results.tech, techNames, 20); saveResults(); renderResults(); }
+    const techNote = techNames.length ? ' ' + techSentence(techNames) : '';
+    const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
+    if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.' + techNote); return; }
+    if (hits.length) { setPlainResult('Found ' + hits.length + ' possible issue' + (hits.length > 1 ? 's' : '') + ' — check each one by hand.', hits.slice(0, 3).join('\n') + techNote); return; }
+    setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.' + techNote);
+    return;
+  }
   // jsfind is exempt here: its own branch below tells "Run Crawl site
   // first" apart from a real failure, instead of the generic message.
   if ((res.exitCode === -1 || /QCS_ERROR|not found|Missing tool/i.test(out)) && label.indexOf('jsfind') !== 0) {
     setPlainResult('Run didn’t finish.', 'Termux said: ' + out.split('\n').filter(l => l.trim()).slice(-1)[0].slice(0, 140));
-    return;
-  }
-  if (isScan) {
-    const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
-    if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
-    if (hits.length) { setPlainResult('Found ' + hits.length + ' possible issue' + (hits.length > 1 ? 's' : '') + ' — check each one by hand.', hits.slice(0, 3).join('\n')); return; }
-    setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.');
     return;
   }
   if (label.indexOf('crawl') === 0) {
@@ -895,7 +1001,7 @@ function interpretResult(res){
   if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
   if (n > 0) {
     mergeInto(results.subdomains, hosts, 200); saveResults(); renderResults();
-    setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with subfinder + amass + wordlist, then dnsx kept only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site. Full lists saved in Termux under recon_' + domain + '/.');
+    setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with subfinder (all sources) + amass + wordlist, then dnsx kept only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site. Full lists saved in Termux under recon_' + domain + '/.');
     discoverDone = true; store.set('discoverDone', true); showScanBtn(true); showCrawlBtn(true);
   } else {
     setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');

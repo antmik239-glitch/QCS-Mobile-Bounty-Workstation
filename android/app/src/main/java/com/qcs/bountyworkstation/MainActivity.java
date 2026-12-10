@@ -524,10 +524,15 @@ public class MainActivity extends Activity {
             switch (kind) {
                 case "discover":
                     // Full recon, file-first (v2.0.0): three sources, merged on disk.
-                    // 1) recon.sh discover (subfinder) -> recon_<domain>/subdomains.txt
-                    // 2) amass enum -passive (multi-source) -> recon_<domain>/amass.txt,
+                    // 1) recon.sh discover (subfinder -all) -> recon_<domain>/subdomains.txt
+                    // 2) amass v5 (multi-source) -> recon_<domain>/amass.txt,
                     //    bounded to 180s; if amass is not installed it is skipped
                     //    with a note, not an error — Run check still works without it.
+                    //    v5 changed how results come out: `enum` stores what it
+                    //    finds in amass's own asset database on the phone and
+                    //    prints nothing itself (passive is the default now;
+                    //    -passive still works), and `enum` has no -o flag — the
+                    //    names come back out with `subs -names -o <file>`.
                     // 3) wordlist brute-force: the app writes its own list of ~100
                     //    common subdomain names to ~/QCS-Bounty/wordlists/
                     //    subdomains-top100.txt (no download needed) and tries each
@@ -543,7 +548,7 @@ public class MainActivity extends Activity {
                             + "echo 'QCS_ERROR: Missing tool: dnsx and/or anew. In Termux run: go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest && go install github.com/tomnomnom/anew@latest'; exit 2; fi; "
                             + recon + "; \"$R\" discover " + domain + "; "
                             + "mkdir -p recon_" + domain + "; "
-                            + "if [ -x \"$AM\" ]; then timeout 180 \"$AM\" enum -passive -d " + domain + " -o recon_" + domain + "/amass.txt 2>/dev/null || true; else echo 'QCS_NOTE: amass not installed — skipping amass (install it from Tools for more subdomains).'; fi; "
+                            + "if [ -x \"$AM\" ]; then timeout 180 \"$AM\" enum -passive -d " + domain + " 2>/dev/null || true; \"$AM\" subs -names -d " + domain + " -o recon_" + domain + "/amass.txt 2>/dev/null || true; else echo 'QCS_NOTE: amass not installed — skipping amass (install it from Tools for more subdomains).'; fi; "
                             + "WL=~/QCS-Bounty/wordlists/subdomains-top100.txt; mkdir -p ~/QCS-Bounty/wordlists; "
                             + "if [ ! -s \"$WL\" ]; then printf 'api\\nadmin\\ndev\\nstaging\\ntest\\nprod\\nbeta\\nwww\\nmail\\nsmtp\\nftp\\nblog\\nshop\\napp\\nmobile\\nm\\ncdn\\nstatic\\nassets\\nmedia\\nimg\\nvideo\\nsupport\\nhelp\\ndocs\\ninternal\\nintranet\\nvpn\\nremote\\nsecure\\nlogin\\nauth\\nsso\\noauth\\naccounts\\ndashboard\\npanel\\nconsole\\nportal\\ngateway\\nedge\\nproxy\\ncache\\nsearch\\nstatus\\nmonitor\\nmetrics\\nlogs\\ndb\\ndatabase\\nsql\\nredis\\nmongo\\nqueue\\nworker\\njobs\\ncron\\nbackup\\nfiles\\nstorage\\ncloud\\ngit\\nci\\njenkins\\nbuild\\ndeploy\\nqa\\ndemo\\nsandbox\\npreview\\nnew\\nold\\nlegacy\\nv1\\nv2\\nv3\\ngraphql\\nrest\\nws\\nsocket\\nchat\\nforum\\ncommunity\\nnews\\nevents\\ncareers\\npress\\nlegal\\npartners\\ndevelopers\\norigin\\nupload\\ndownloads\\nimages\\ncss\\njs\\nfonts\\nbackend\\nfrontend\\nweb\\nsite\\nwww2\\npay\\nbilling\\ncheckout\\ncart\\nstore\\nbooking\\nreservations\\napi2\\napi-v2\\nsecure2\\napp2\\nstaging2\\n' > \"$WL\"; fi; "
                             + "\"$DX\" -d " + domain + " -w \"$WL\" -silent 2>/dev/null > recon_" + domain + "/bruteforce.txt || true; "
@@ -557,11 +562,23 @@ public class MainActivity extends Activity {
                     // so a background run does not hang waiting for a TTY.
                     return recon + "; printf 'y\\ny\\n' | \"$R\" scan " + domain;
                 case "subfinder":
+                    // -all: every source subfinder knows, including the slower
+                    // ones the default set skips — fuller coverage, slower run.
+                    // API-key sources (Chaos, Censys, GitHub, SecurityTrails,
+                    // VirusTotal) only answer if their keys are in
+                    // ~/.config/subfinder/provider-config.yaml — see Tools.
+                    // Without keys subfinder covers ~60% of its sources, with
+                    // free keys ~85-90%. Rate limits stay on (subfinder's own
+                    // per-source limits); approved-host gate still applies.
                     return "SUB=$(command -v subfinder || echo " + SUBFINDER + "); "
-                            + "\"$SUB\" -d " + domain + " -silent";
+                            + "\"$SUB\" -all -d " + domain + " -silent";
                 case "httpx":
+                    // -tech-detect reports what the site runs on (WordPress,
+                    // React, Spring Boot…); -server / -content-length / -ip /
+                    // -cname add the server header, page size, IP and canonical
+                    // name. Still a single probe of the approved host only.
                     return "HX=$(command -v httpx || echo " + HTTPX + "); "
-                            + "\"$HX\" -u https://" + domain + " -silent -status-code -title";
+                            + "\"$HX\" -u https://" + domain + " -silent -status-code -title -tech-detect -server -content-length -ip -cname";
                 case "nuclei":
                     return "NU=$(command -v nuclei || echo " + NUCLEI + "); "
                             + "\"$NU\" -u https://" + domain

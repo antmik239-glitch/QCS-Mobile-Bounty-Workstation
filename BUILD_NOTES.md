@@ -1,3 +1,63 @@
+## v2.2.0 — Batch 1 quick wins: amass v5, subfinder -all + free API keys, httpx tech-detect (2026-12-10)
+
+- **Amass v4 → v5:** the Tools install block now installs v5
+  (`go install github.com/owasp-amass/amass/v5/cmd/amass@latest`,
+  verified against the official OWASP docs — v5.1.3 is current, Oct 25
+  2026). v5 changed how results come out, and the discover template
+  in MainActivity.java changed with it: `amass enum` now stores what it
+  finds in its own asset database on the phone and prints nothing
+  itself (passive is the default now; `-passive` still works), and
+  `enum` has no `-o` flag — the names come back out with
+  `amass subs -names -d <domain> -o recon_<domain>/amass.txt`. The
+  180s bound and the skip-with-a-note behaviour if amass is missing
+  are unchanged. The Tools text now says this in plain English.
+- **Subfinder `-all` + free API keys:** the subfinder template now
+  runs `subfinder -all -d <domain> -silent` (every source, slower but
+  fuller; rate limits and the approved-host gate unchanged). Tools has
+  a new section explaining, in plain English, that without keys
+  subfinder checks about 60% of its sources and with free keys about
+  85–90%, with a one-time, no-cost setup block for
+  `~/.config/subfinder/provider-config.yaml` — Chaos (free for bounty
+  hunters), Censys (250/mo free), GitHub personal token (free),
+  SecurityTrails (50/mo free), VirusTotal (free tier) — plus a Copy
+  button. No API key is ever stored in the app; Ant enters keys in
+  Termux himself. The file format was verified against subfinder's own
+  docs (plain `- KEY` lists; Censys is `ID:SECRET`).
+- **httpx `-tech-detect`:** the httpx template now runs
+  `httpx -u https://<domain> -silent -status-code -title -tech-detect
+  -server -content-length -ip -cname` (approved host only, same as
+  before). The result is parsed in the page (`parseHttpxLine`) and
+  shown in plain English — "Site is live (200). Runs on WordPress,
+  jQuery." — with title, server, IP and CNAME as plain details, and
+  the tech stack saved in Results (`qcs:results`, new `tech` field
+  inside the existing key; older saved results gain the field on load)
+  under a "Runs on: …" line. A 403 or 401 is shown as "live app behind
+  auth, not a dead end". Scan results also pick up any httpx probe
+  lines in the output and append the same tech sentence. Note:
+  `recon.sh scan` itself lives in Termux, not in this repo, so its
+  own httpx call is unchanged — the scan branch parses whatever
+  httpx-style lines it returns.
+- Gate, timer/bar, nav, one-tap flow, all other templates and all
+  other localStorage keys untouched. No auto-exploit, no auto-submit,
+  no WAF bypass/proxy/TLS-spoofing. Results stay in the Results view.
+- Verified in headless Chromium with a stubbed Termux bridge: 20/20
+  checks pass — JS clean (only sandbox Google Fonts / favicon noise),
+  amass block is v5 with no v4 left, API-keys section present with all
+  five providers and the verified provider-config.yaml format,
+  subfinder template has `-all`, httpx template has `-tech-detect`
+  + `-server` + `-content-length` + `-ip` + `-cname`, gate blocks
+  when scope is not verified and sends discover when verified +
+  approved, timer/bar show during a run and stop after the result,
+  discover lists live subdomains in Results, httpx 200 renders
+  "Runs on WordPress, jQuery" and saves tech to Results + localStorage,
+  httpx 403 and 401 both render "live app behind auth, not a dead end",
+  scan results append the tech sentence from httpx lines, old saved
+  results gain the `tech` field, nav tabs still switch, version footer
+  is v2.2.0. Screenshots: interface/screenshots-v22-verify/
+  (tools, httpx, httpx403, home-tech). APK v2.2.0 (versionCode 16),
+  apksigner verify passes (v2 + v3). Phone-side Termux runs NOT yet
+  tested — needs Ant on the phone.
+
 ## v2.1.2 — collapsible translucent nav bar (2026-12-10)
 
 - The oval category bar is now a collapsible menu. One tap on the
