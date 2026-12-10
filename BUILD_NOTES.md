@@ -53,7 +53,7 @@
   APK v2.1.1 (versionCode 14), apksigner verify passes (v2 + v3), assets
   index.html inside the APK byte-identical to interface/. Keystore
   untouched (md5 5838dea893db967543abd5420e421af2). GitHub main head
-  TBD, remote blob SHAs match local.
+  ba229bc6f327951ec1b38ca4e35f24af18afca8b, remote blob SHAs match local.
   Phone-side Termux runs NOT yet tested — needs Ant on the phone.
 
 ## v2.1.0 — crawl scope fix + result recovery + discover domain fix (2026-12-09)
