@@ -6,7 +6,7 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 2.5.0 (versionCode 19)
+- Version: 2.6.0 (versionCode 20)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)
@@ -41,15 +41,15 @@ source-map check that only asks whether a .js.map exists and how big it
 is, and the built-in pattern check as fallback — previews masked, leads
 only; any secret can be checked with TruffleHog's --only-verified only
 when Ant taps "Check if this key is live" on that one secret and
-confirms), one-tap "Find hidden pages" (ffuf, common page/file names, rate-limited, this host only), one-tap "Find hidden parameters" (ParamSpider mines web archives first — no traffic to the site — then Arjun brute-forces hidden GET/POST/JSON parameters, rate-limited, this host only), `approved_hosts.txt` warning), Targets
+confirms), one-tap "Find hidden pages" (ffuf, common page/file names, rate-limited, this host only), one-tap "Find hidden parameters" (ParamSpider mines web archives first — no traffic to the site — then Arjun brute-forces hidden GET/POST/JSON parameters, rate-limited, this host only), one-tap "Check for XSS" (dalfox v2 pipe — tests the parameter URLs from the crawl and ParamSpider for reflected + DOM XSS, rate-limited, this host only, with a test link (PoC) per hit; every hit is a lead only until Ant opens the test link himself and sees the test code run; stored XSS is not in the quick check and is called out as a by-hand check — dalfox sends payloads, so only where the program allows that kind of testing), `approved_hosts.txt` warning), Targets
 (Hyatt, scope NOT verified), Findings (tap any finding for a plain-English explainer — what it means, real or false positive, what to check next, plus the 5 qualification checks; "Use in report" fills the report draft; "Test for IDOR" is a manual walkthrough for checking whether one account can see another's data — two test accounts, a per-target checklist, dead-end guidance, and "Save as finding" with the exact steps and both IDs), Reports (draft + copy, never auto-submits), Tools
-(subfinder / httpx / nuclei / dnsx / anew / katana / gau / amass / ffuf / paramspider / arjun / jsluice / trufflehog / gitleaks with the Termux paths; amass install block is now v5; a free-API-keys section explains the one-time `~/.config/subfinder/provider-config.yaml` setup — Chaos, Censys, GitHub, SecurityTrails, VirusTotal — with no key ever stored in the app), Settings (strict
+(subfinder / httpx / nuclei / dnsx / anew / katana / gau / amass / ffuf / paramspider / arjun / dalfox / jsluice / trufflehog / gitleaks with the Termux paths; amass install block is now v5; dalfox install block is `go install github.com/hahwul/dalfox/v2@latest`; a free-API-keys section explains the one-time `~/.config/subfinder/provider-config.yaml` setup — Chaos, Censys, GitHub, SecurityTrails, VirusTotal — with no key ever stored in the app), Settings (strict
 verified-scope-only).
 
 ## Install the APK
 
 Get the APK from the latest download link sent with the release
-(currently `QCS-Workstation-v2.5.0.apk`) — there is no GitHub Releases
+(currently `QCS-Workstation-v2.6.0.apk`) — there is no GitHub Releases
 page for this repo, so the APK is shared as a download link, not a
 release — or build it below.
 

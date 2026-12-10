@@ -60,9 +60,9 @@ import java.util.regex.Pattern;
  * SAFETY — enforced in Java as well as in the web UI, fail-closed:
  *   - Only exact hostnames on the approved list may be used, and only
  *     when scopeVerified is true. Discovered hostnames are never enough.
- *   - Only ten fixed command templates exist (discover / scan /
+ *   - Only eleven fixed command templates exist (discover / scan /
  *     subfinder / httpx / nuclei / crawl / jsfind / ffuf / params /
- *     update-templates), plus one narrow verify-secret action that
+ *     xss / update-templates), plus one narrow verify-secret action that
  *     runs trufflehog --only-verified on one already-saved JavaScript
  *     file, only after the user taps "Check if this key is live" on
  *     that secret and confirms the exact command. The domain is
@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private static final String TRUFFLEHOG = "/data/data/com.termux/files/home/go/bin/trufflehog";
     private static final String PARAMSPIDER = "/data/data/com.termux/files/usr/bin/paramspider";
     private static final String ARJUN = "/data/data/com.termux/files/usr/bin/arjun";
+    private static final String DALFOX = "/data/data/com.termux/files/home/go/bin/dalfox";
     private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
     private static final String RESULT_ACTION = "com.qcs.bountyworkstation.TERMUX_RESULT";
     private static final String PREFS = "qcs_termux";
@@ -390,7 +391,7 @@ public class MainActivity extends Activity {
         /**
          * Run one whitelisted recon command in Termux.
          *
-         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | jsfind | ffuf | params | update-templates
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | jsfind | ffuf | params | xss | update-templates
          * @param domain      exact hostname, must be on approvedHosts
          *                    (ignored for update-templates — it touches no host)
          * @param approvedJson JSON array of approved exact hostnames
@@ -971,6 +972,105 @@ public class MainActivity extends Activity {
                             + "head -n 100 params_" + domain + "/arjun.txt; "
                             + "fi; "
                             + "echo 'QCS_FILES: params_" + domain + "/paramspider.txt params_" + domain + "/arjun.txt';";
+                case "xss":
+                    // Cross-site scripting check (v2.6.0, dalfox v2): the
+                    // standard next step once parameterised URLs exist
+                    // (from the crawl and ParamSpider). File-first, exact
+                    // host only, rate-limited.
+                    // 1) Build the input list from the SAVED crawl and
+                    //    ParamSpider files (katana.txt + gau.txt +
+                    //    paramspider.txt) — only URLs on the exact
+                    //    approved host that actually have a query
+                    //    string (?…), deduped, capped at 50 so the run
+                    //    stays ~2-3 minutes. If there are none, the run
+                    //    stops here with a clear message — nothing is
+                    //    sent.
+                    // 2) dalfox pipe reads those URLs and tests each
+                    //    parameter for XSS (reflected + DOM mining,
+                    //    which is on by default). --skip-bav keeps it
+                    //    XSS-only (no SQLi/SSTI/redirect checks),
+                    //    --worker 5 + --delay 200 keep it slow and
+                    //    polite, --timeout 15 bounds each request.
+                    //    No --waf-evasion, no proxy, no blind-XSS
+                    //    callback. The JSON report is written to
+                    //    xss_<domain>/dalfox.json (-o); dalfox's own
+                    //    stdout is discarded so a long report cannot
+                    //    push the machine-readable lines past Termux's
+                    //    100KB result limit.
+                    //    Stored XSS is NOT covered by pipe mode — it
+                    //    needs the payload to show up on a different
+                    //    page later (dalfox's sxss mode, two URLs), so
+                    //    the app says so plainly and Ant checks stored
+                    //    XSS by hand.
+                    // 3) A small Python step reads dalfox.json (v2 flat
+                    //    array, or a v3-style {findings:[...]}
+                    //    envelope) and emits one QCS_XSS|kind|verified|
+                    //    param|endpoint|poc|severity|evidence line per
+                    //    finding — deduped per (endpoint, parameter,
+                    //    kind), keeping the strongest result (verified
+                    //    V beats reflected R beats grep G). kind is
+                    //    reflected / stored / dom (sxss-* inject types
+                    //    are stored, DOM-* inject types or
+                    //    dom-verification are DOM). If python3 is
+                    //    missing, a QCS_NOTE says so and the app points
+                    //    at the saved JSON instead of failing silently.
+                    return "mkdir -p xss_" + domain + "; "
+                            + "DX=$(command -v dalfox || echo " + DALFOX + "); "
+                            + "if [ ! -x \"$DX\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: dalfox. In Termux run: go install github.com/hahwul/dalfox/v2@latest'; exit 2; fi; "
+                            + ": > xss_" + domain + "/urls.txt; "
+                            + "for F in crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt params_" + domain + "/paramspider.txt; do [ -s \"$F\" ] || continue; grep -h -E '^https?://' \"$F\" 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | grep '?' >> xss_" + domain + "/urls.txt || true; done; "
+                            + "sort -u xss_" + domain + "/urls.txt | head -n 50 > xss_" + domain + "/urls-tmp.txt; mv xss_" + domain + "/urls-tmp.txt xss_" + domain + "/urls.txt; "
+                            + "if [ ! -s xss_" + domain + "/urls.txt ]; then "
+                            + "echo 'QCS_ERROR: No URLs with parameters yet — tap Crawl site and Find hidden parameters first, then check for XSS.'; exit 2; fi; "
+                            + "echo \"QCS_URLS|$(grep -c . xss_" + domain + "/urls.txt)\"; "
+                            + "cat xss_" + domain + "/urls.txt | \"$DX\" pipe --format json -o xss_" + domain + "/dalfox.json --worker 5 --delay 200 --skip-bav --timeout 15 >/dev/null 2>&1 || true; "
+                            + "if command -v python3 >/dev/null 2>&1; then "
+                            + "python3 - <<'PYEOF' > xss_" + domain + "/xss.txt 2>/dev/null || true\n"
+                            + "import json\n"
+                            + "D = 'xss_" + domain + "'\n"
+                            + "fn = D + '/dalfox.json'\n"
+                            + "try:\n"
+                            + "    doc = json.load(open(fn))\n"
+                            + "except Exception:\n"
+                            + "    print('QCS_NOTE|dalfox did not write a readable report — open Termux and check xss_" + domain + "/dalfox.json by hand.')\n"
+                            + "    raise SystemExit\n"
+                            + "if isinstance(doc, dict):\n"
+                            + "    doc = doc.get('findings') or doc.get('results') or []\n"
+                            + "rank = {'V': 3, 'A': 2, 'R': 2, 'G': 1}\n"
+                            + "def clean(s):\n"
+                            + "    return (s or '').replace('|', '/').replace(chr(10), ' ').strip()\n"
+                            + "best = {}\n"
+                            + "for o in doc:\n"
+                            + "    if not isinstance(o, dict):\n"
+                            + "        continue\n"
+                            + "    t = (o.get('type') or '').upper()\n"
+                            + "    if t not in rank:\n"
+                            + "        continue\n"
+                            + "    inj = (o.get('inject_type') or '').lower()\n"
+                            + "    if 'sxss' in inj:\n"
+                            + "        kind = 'stored'\n"
+                            + "    elif 'dom' in inj or (o.get('detection_method') or '') == 'dom-verification':\n"
+                            + "        kind = 'dom'\n"
+                            + "    else:\n"
+                            + "        kind = 'reflected'\n"
+                            + "    poc = o.get('data') or ''\n"
+                            + "    if not poc:\n"
+                            + "        continue\n"
+                            + "    endpoint = poc.split('?')[0]\n"
+                            + "    param = o.get('param') or ''\n"
+                            + "    sev = o.get('severity') or ('High' if t == 'V' else 'Medium')\n"
+                            + "    ev = clean(o.get('message_str') or o.get('evidence') or '')[:140]\n"
+                            + "    key = (endpoint, param, kind)\n"
+                            + "    cur = best.get(key)\n"
+                            + "    if cur is None or rank[t] > rank[cur[0]]:\n"
+                            + "        best[key] = (t, kind, param, endpoint, poc, sev, ev)\n"
+                            + "for (t, kind, param, endpoint, poc, sev, ev) in sorted(best.values(), key=lambda r: (-rank[r[0]], r[3], r[2])):\n"
+                            + "    print('QCS_XSS|%s|%s|%s|%s|%s|%s|%s' % (kind, 'yes' if t == 'V' else 'no', clean(param), clean(endpoint), clean(poc), clean(sev), ev))\n"
+                            + "PYEOF\n"
+                            + "head -n 100 xss_" + domain + "/xss.txt; "
+                            + "else echo 'QCS_NOTE|python3 is not installed, so the results could not be read — the full report is saved in Termux under xss_" + domain + "/dalfox.json'; fi; "
+                            + "echo 'QCS_FILES: xss_" + domain + "/urls.txt xss_" + domain + "/dalfox.json xss_" + domain + "/xss.txt';";
                 case "update-templates":
                     // No host, no recon.sh: refresh nuclei's own template
                     // library only. If nuclei is missing, report it clearly

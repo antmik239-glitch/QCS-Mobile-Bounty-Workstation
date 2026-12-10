@@ -238,6 +238,7 @@
       <button class="bigbtn secondary" id="btnJsFind" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
       <button class="bigbtn secondary" id="btnFfuf" onclick="oneTapFfuf()" hidden>Find hidden pages</button>
       <button class="bigbtn secondary" id="btnParams" onclick="oneTapParams()" hidden>Find hidden parameters</button>
+      <button class="bigbtn secondary" id="btnXss" onclick="oneTapXss()" hidden>Check for XSS</button>
       <p class="plain-result" id="homeResult"></p>
       <p class="plain-result-sub" id="homeResultSub"></p>
       <p class="psub" id="homeResultsLine"></p>
@@ -266,6 +267,8 @@
       <button class="bigbtn secondary" id="btnJsFind2" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
       <button class="bigbtn secondary" id="btnFfuf2" onclick="oneTapFfuf()">Find hidden pages</button>
       <button class="bigbtn secondary" id="btnParams2" onclick="oneTapParams()">Find hidden parameters</button>
+      <button class="bigbtn secondary" id="btnXss2" onclick="oneTapXss()">Check for XSS</button>
+      <p class="psub">Check for XSS sends test code to the site to see if it runs — only on an approved host, and only where the program allows that kind of testing. Check the Hyatt/Unity program rules first.</p>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
       <!-- Results — everything found, easy to see: eight plain lists, no digging through the run log. -->
@@ -304,6 +307,10 @@
         <div class="res-group" id="resGroupParams">
           <p class="res-head" onclick="toggleResGroup('resGroupParams')">Hidden parameters (<span id="resCountParams">0</span>)</p>
           <ul class="res-list" id="resListParams"><li class="res-empty">Nothing yet — tap Find hidden parameters.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupXss">
+          <p class="res-head" onclick="toggleResGroup('resGroupXss')">Possible XSS (<span id="resCountXss">0</span>)</p>
+          <ul class="res-list" id="resListXss"><li class="res-empty">Nothing yet — tap Check for XSS after Crawl site and Find hidden parameters.</li></ul>
         </div>
         <span class="linklike" onclick="go('idor')">Test for IDOR — check whether one account can see another account’s data</span>
       </div>
@@ -505,6 +512,15 @@ pip install arjun
 command -v arjun</pre>
       <span class="linklike" onclick="copyArjunInstall()">Copy install block</span>
       <p class="foot-note" id="arjunInstallMsg"></p>
+      <p class="psub">Check for XSS — install dalfox in Termux first (paste this whole block into Termux). Dalfox tests the parameter URLs from the crawl and ParamSpider for cross-site scripting — reflected and DOM XSS — and gives you a test link (PoC) for each hit. It sends test code to the site, so only run it on an approved host and only where the program allows that kind of testing — check the Hyatt/Unity program rules first. Stored XSS is not in this quick check: it needs the bad text to show up on a different page later, so check that by hand. If dalfox is not installed, Check for XSS says so plainly and runs nothing.</p>
+      <pre class="mono" id="dalfoxInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/hahwul/dalfox/v2@latest
+command -v dalfox
+ls -l ~/go/bin/dalfox</pre>
+      <span class="linklike" onclick="copyDalfoxInstall()">Copy install block</span>
+      <p class="foot-note" id="dalfoxInstallMsg"></p>
       <p class="psub">Is a found key actually live? A key in code may be real, dead, or a test value — the only way to know is to ask the service it belongs to. TruffleHog can do that: with --only-verified it checks each key against its real service and only reports the ones that still work. Gitleaks only finds keys — it cannot tell you if one is live. The app never checks a key on its own: verification only happens when you tap “Check if this key is live” on one specific secret and confirm it, and the full key never leaves Termux. Install TruffleHog in Termux first (paste this whole block into Termux):</p>
       <pre class="mono" id="trufflehogInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
 mkdir -p ~/go/bin
@@ -574,7 +590,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.5.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.6.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -615,12 +631,13 @@ let pendingRun = null; // kind + domain of the run whose result we are waiting f
    build up across runs; switching to a different target clears it so
    you never see another host's results. The raw run log stays
    underneath for reference only — the results are what you read. */
-let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [], jsEndpoints: [], sourcemaps: [] });
+let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [], jsEndpoints: [], sourcemaps: [], xss: [] });
 let crawlDone = store.get('crawlDone', false);
+let paramsDone = store.get('paramsDone', false);
 function saveResults(){ store.set('results', results); }
 function resetResultsFor(domain){
   if (results.domain !== domain) {
-    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [], jsEndpoints: [], sourcemaps: [] };
+    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [], jsEndpoints: [], sourcemaps: [], xss: [] };
     saveResults();
   }
   if (!results.tech) { results.tech = []; saveResults(); } // v2.2.0: older saved results have no tech field
@@ -628,6 +645,7 @@ function resetResultsFor(domain){
   if (!results.params) { results.params = []; saveResults(); } // v2.3.0: older saved results have no params field
   if (!results.jsEndpoints) { results.jsEndpoints = []; saveResults(); } // v2.4.0: older saved results have no jsEndpoints field
   if (!results.sourcemaps) { results.sourcemaps = []; saveResults(); } // v2.4.0: older saved results have no sourcemaps field
+  if (!results.xss) { results.xss = []; saveResults(); } // v2.6.0: older saved results have no xss field
 }
 function mergeInto(list, items, max){
   items.forEach(it => { if (it && list.indexOf(it) === -1) list.push(it); });
@@ -715,15 +733,16 @@ function renderResults(){
   const nSub = results.subdomains.length, nJs = results.js.length, nApi = results.api.length, nSec = results.secrets.length;
   const nHidden = (results.hidden || []).length, nParams = (results.params || []).length;
   const nJsEp = (results.jsEndpoints || []).length, nMaps = (results.sourcemaps || []).length;
-  const total = nSub + nJs + nApi + nSec + nHidden + nParams + nJsEp + nMaps;
+  const nXss = (results.xss || []).length;
+  const total = nSub + nJs + nApi + nSec + nHidden + nParams + nJsEp + nMaps + nXss;
   if (s) s.textContent = total === 0
     ? 'No results yet.'
-    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nJsEp + ' JS endpoint' + (nJsEp === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + ', ' + nMaps + ' source map' + (nMaps === 1 ? '' : 's') + ', ' + nHidden + ' hidden page' + (nHidden === 1 ? '' : 's') + ', ' + nParams + ' hidden parameter' + (nParams === 1 ? '' : 's') + '.';
+    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nJsEp + ' JS endpoint' + (nJsEp === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + ', ' + nMaps + ' source map' + (nMaps === 1 ? '' : 's') + ', ' + nHidden + ' hidden page' + (nHidden === 1 ? '' : 's') + ', ' + nParams + ' hidden parameter' + (nParams === 1 ? '' : 's') + ', ' + nXss + ' possible XSS.';
   if (sub) sub.textContent = total === 0
-    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, endpoints jsluice found inside the JavaScript, any possible secrets, source maps, hidden pages, and hidden parameters — so you can see it all at a glance.'
-    : 'Tap a group below to open it. Secrets are leads only — a secret in code may be a test key, a placeholder, or a real key. Open the file in Termux and check before you call it anything. Never use a real secret to log in — report it instead.';
+    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, endpoints jsluice found inside the JavaScript, any possible secrets, source maps, hidden pages, hidden parameters, and possible XSS — so you can see it all at a glance.'
+    : 'Tap a group below to open it. Secrets are leads only — a secret in code may be a test key, a placeholder, or a real key. Open the file in Termux and check before you call it anything. Never use a real secret to log in — report it instead. Possible XSS is a lead only too — open the test link yourself and see the test code run before you call it anything.';
   const homeLine = $('homeResultsLine');
-  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nJsEp + ' JS endpoints · ' + nSec + ' possible secrets · ' + nMaps + ' source maps · ' + nHidden + ' hidden pages · ' + nParams + ' hidden parameters.';
+  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nJsEp + ' JS endpoints · ' + nSec + ' possible secrets · ' + nMaps + ' source maps · ' + nHidden + ' hidden pages · ' + nParams + ' hidden parameters · ' + nXss + ' possible XSS.';
   const homeLink = $('homeResultsLink'); if (homeLink) homeLink.hidden = total === 0;
   // v2.2.0: detected tech stack, in plain English — what the site runs on.
   const techEl = $('resultsTech');
@@ -762,6 +781,8 @@ function renderResults(){
   // count above is the number of endpoints — correct it to the number
   // of parameters, like every other group shows its item count.
   const rpc = $('resCountParams'); if (rpc) rpc.textContent = nParams;
+  fill('resCountXss', 'resListXss', results.xss || [], 'Nothing yet — tap Check for XSS after Crawl site and Find hidden parameters.',
+    (x, i) => '<li><b>' + esc(xssKindLabel(x)) + (x.verified ? ' — test code ran' : '') + '</b>' + (x.severity ? ' <span class="res-sev">' + esc(x.severity) + '</span>' : '') + '<br><span class="mono" style="font-size:12px">' + (x.param ? esc(x.param) + ' — ' : '') + esc(x.endpoint) + '</span><br><span class="res-detail">' + esc(xssExplain(x)) + '</span>' + (x.evidence ? '<br><span class="res-detail">Dalfox said: ' + esc(x.evidence) + '</span>' : '') + '<br><span class="linklike" style="margin-top:6px" onclick="toggleXssPoc(' + i + ')">' + (x.pocShown ? 'Hide the test link' : 'Show the test link (PoC)') + '</span><span class="linklike" style="margin-top:6px;margin-left:18px" onclick="saveXssAsFinding(' + i + ')">Save as finding</span>' + (x.pocShown ? '<br><span class="mono" style="font-size:12px;word-break:break-all">' + esc(x.poc) + '</span><br><span class="res-detail">Open this link in a browser yourself — if the test code runs there, it is real. Do not paste it anywhere else.</span>' : '') + '</li>');
 }
 function toggleResGroup(id){
   const el = $(id); if (el) el.classList.toggle('open');
@@ -772,6 +793,44 @@ function saveSecretAsFinding(i){
   store.set('findings', findings);
   renderFindings();
   alert('Saved as a finding. Check it by hand before you call it real — open the file in Termux and see if the value is real or a test/placeholder.');
+}
+/* ---------- possible XSS (v2.6.0, dalfox) ----------
+   Plain-English line per hit, by kind and by whether dalfox proved
+   the test code actually ran in the page (verified) or only saw the
+   test text come back (reflected/grep). The PoC is a link Ant opens
+   himself in a browser — the app never loads it, and the PoC is only
+   shown on tap so a test link is never in his face by accident.
+   Every item is a lead only until Ant opens the test link and sees
+   the test code run. Stored XSS is not in dalfox's quick pipe check
+   (it needs the bad text to show up on a different page later), so
+   the run text says so plainly instead of pretending it was covered. */
+function xssKindLabel(x){
+  if (x.kind === 'dom') return 'DOM XSS';
+  if (x.kind === 'stored') return 'Stored XSS';
+  return 'Reflected XSS';
+}
+function xssExplain(x){
+  if (x.kind === 'stored') return 'The test text showed up on a different page than the one it was sent to — that is what stored XSS looks like. Likely real — open the test link yourself and check it, then save it as a finding.';
+  if (x.kind === 'dom') return x.verified
+    ? 'The page’s own JavaScript put the test value into the page, and Dalfox proved the test code ran. Likely real — open the test link yourself and check it, then save it as a finding.'
+    : 'The page’s own JavaScript puts this value into the page without checking it. Check this — open the test link in a browser and see if the test code actually runs.';
+  if (x.verified) return 'Dalfox proved this one — its test code actually ran in the page. Likely real — open the test link yourself and check it, then save it as a finding.';
+  return 'The test text came back in the page, but Dalfox did not prove it runs. Check this — open the test link in a browser and see if the test code actually runs.';
+}
+function toggleXssPoc(i){
+  const x = (results.xss || [])[i]; if (!x) return;
+  x.pocShown = !x.pocShown; saveResults(); renderResults();
+}
+function saveXssAsFinding(i){
+  const x = (results.xss || [])[i]; if (!x) return;
+  const title = 'Possible ' + xssKindLabel(x) + ' in parameter ' + (x.param || '(unknown)') + ' (' + x.endpoint + ')';
+  findings.push({ t: title, a: currentDomain() });
+  store.set('findings', findings);
+  const ev = store.get('evidence', {});
+  ev[findings.length - 1] = 'Test link (PoC): ' + x.poc + '\nDalfox said: ' + (x.evidence || '') + '\n' + xssExplain(x);
+  store.set('evidence', ev);
+  renderFindings();
+  alert('Saved as a finding. Check it by hand before you call it real — open the test link yourself and see the test code run.');
 }
 /* ---------- check if one key is live (v2.4.0) ----------
    Only ever runs because Ant tapped "Check if this key is live" on
@@ -942,6 +1001,7 @@ const RUN_EXPECTED = {
   'jsfind': { sec: 120, label: 'about 1–3 minutes' },
   'ffuf': { sec: 90, label: 'about 1–2 minutes' },
   'params': { sec: 240, label: 'about 3–5 minutes — ParamSpider checks web archives first, then Arjun tests the site itself' },
+  'xss': { sec: 150, label: 'about 2–3 minutes' },
   'verify-secret': { sec: 60, label: 'about a minute' },
   'update-templates': { sec: 75, label: 'about 30 seconds to 2 minutes' }
 };
@@ -1017,6 +1077,7 @@ function termuxCmd(kind, domain){
   if (kind === 'jsfind') return 'Check JavaScript with jsluice (real JavaScript parser — finds endpoints built while the app runs) + source-map check + the built-in pattern check (this host only — reads files already saved in Termux, touches no other site)';
   if (kind === 'ffuf') return 'ffuf -u https://' + domain + '/FUZZ -w ~/QCS-Bounty/wordlists/common-paths.txt -mc 200,204,301,302,307,308,401,403 -rate 10 (tries common hidden page names, rate-limited, this host only)';
   if (kind === 'params') return 'ParamSpider (web archives only — no traffic to the site) + Arjun GET/POST/JSON --ratelimit 5 on ' + domain + ' (active, rate-limited, this host only)';
+  if (kind === 'xss') return 'dalfox pipe --format json --worker 5 --delay 200 --skip-bav (tests the parameter URLs from the crawl and ParamSpider for XSS — reflected + DOM — rate-limited, this host only). Dalfox sends test code to the site: only on an approved host, and only where the program allows that kind of testing — check the program rules first.';
   if (kind === 'update-templates') return 'nuclei -update-templates  (updates the scanner checks — no target host, touches nothing on any site)';
   return kind + ' ' + domain;
 }
@@ -1148,6 +1209,26 @@ function oneTapParams(){
   setPlainResult('Looking for hidden parameters on ' + domain + '…', 'ParamSpider checks web archives first (no traffic to the site), then Arjun tests the site itself for hidden GET, POST and JSON parameters, rate-limited. Usually takes about 3–5 minutes. Results show here.');
   runInTermux('params', domain, true);
 }
+/* ---------- check for XSS (dalfox, v2.6.0) ----------
+   Same one-tap shape as every other run: gate first, website-only
+   message if this is not the APK, then runInTermux. The Home button
+   appears only after parameters are found (paramsDone), like the
+   other step buttons; the Recon button is always there, like Crawl
+   site. Dalfox sends test code to the site, so the caution is in the
+   button text, the confirm dialog (termuxCmd) and the result — not
+   buried anywhere. */
+function showXssBtn(show){
+  ['btnXss','btnXss2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function oneTapXss(){
+  const domain = currentDomain(); resetResultsFor(domain);
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Check for XSS there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  setPlainResult('Checking ' + domain + ' for XSS…', 'Dalfox tests the parameter URLs from the crawl and ParamSpider — reflected and DOM XSS, rate-limited, this host only. Usually takes about 2–3 minutes. Dalfox sends test code to the site, so only run it where the program allows that kind of testing — check the program rules first. Results show here.');
+  runInTermux('xss', domain, true);
+}
 /* ---------- update scanner checks: nuclei -update-templates ----------
    No target host — it only refreshes nuclei's own template library, so
    it needs no scope gate and no approved host. It still runs only in
@@ -1195,6 +1276,11 @@ function copyArjunInstall(){
   const el = $('arjunInstall');
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
   const m = $('arjunInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
+function copyDalfoxInstall(){
+  const el = $('dalfoxInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('dalfoxInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
 }
 function copyJsluiceInstall(){
   const el = $('jsluiceInstall');
@@ -1375,10 +1461,51 @@ function interpretResult(res){
     const endpoints = [...new Set(all.map(p => p.endpoint))].length;
     const arjunMissing = /QCS_NOTE: arjun not installed/i.test(out);
     if (all.length) {
-      setPlainResult('Found ' + all.length + ' hidden parameter' + (all.length > 1 ? 's' : '') + ' on ' + endpoints + ' endpoint' + (endpoints > 1 ? 's' : '') + ' — check each one by hand.', 'ParamSpider found ' + nSpider + ' from web archives (no traffic to the site); Arjun found ' + nArjun + ' by testing the site. A parameter the site accepts is only a lead — try it with a harmless value before you call it anything. Full lists saved in Termux under params_' + domain + '/.' + (arjunMissing ? ' Arjun isn’t installed yet — install it from Tools for the active check.' : ''));
+      paramsDone = true; store.set('paramsDone', true); showXssBtn(true);
+      setPlainResult('Found ' + all.length + ' hidden parameter' + (all.length > 1 ? 's' : '') + ' on ' + endpoints + ' endpoint' + (endpoints > 1 ? 's' : '') + ' — check each one by hand.', 'ParamSpider found ' + nSpider + ' from web archives (no traffic to the site); Arjun found ' + nArjun + ' by testing the site. A parameter the site accepts is only a lead — try it with a harmless value before you call it anything. Full lists saved in Termux under params_' + domain + '/.' + (arjunMissing ? ' Arjun isn’t installed yet — install it from Tools for the active check.' : '') + ' Parameters found, so Check for XSS is now on the Home screen too.');
       const g = $('resGroupParams'); if (g) g.classList.add('open');
     } else {
       setPlainResult('No hidden parameters found.', 'ParamSpider found nothing in the web archives' + (arjunMissing ? ', and Arjun isn’t installed yet — install it from Tools for the active check.' : ' and Arjun found nothing by testing the site') + '. That does not mean there is nothing there. Full run saved in Termux under params_' + domain + '/.');
+    }
+    return;
+  }
+  // xss — dalfox (v2.6.0). Termux returns one QCS_XSS|kind|verified|
+  // param|endpoint|poc|severity|evidence line per finding (the Python
+  // step in the template reads dalfox's JSON report and dedupes it),
+  // plus a QCS_URLS|n line saying how many parameter URLs were
+  // tested. kind is reflected / stored / dom; verified means dalfox
+  // proved the test code actually ran in the page. Only URLs on the
+  // exact run host count. If dalfox is missing the run stops with a
+  // clear install message; if there were no parameter URLs at all,
+  // that is its own message — nothing was sent either way. Stored
+  // XSS is NOT in this quick check (pipe mode cannot prove it), so
+  // the result says so plainly instead of pretending it was covered.
+  if (label.indexOf('xss') === 0) {
+    if (res.exitCode === -1) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    const lines = out.split('\n').map(l => l.trim()).filter(l => l);
+    if (lines.some(l => /Missing tool: dalfox/i.test(l))) { setPlainResult('Couldn’t check for XSS — dalfox isn’t installed yet.', 'Install dalfox in Termux first (see Tools), then tap Check for XSS again. Nothing ran.'); return; }
+    if (lines.some(l => /No URLs with parameters yet/i.test(l))) { setPlainResult('No URLs with parameters yet.', 'Dalfox needs URLs with a ? in them to test. Tap Crawl site and Find hidden parameters first, then tap Check for XSS. Nothing ran.'); return; }
+    const note = lines.filter(l => l.indexOf('QCS_NOTE|') === 0).map(l => l.slice(9))[0] || '';
+    if (note) { setPlainResult('Couldn’t read the XSS results.', note + ' The full report is saved in Termux under xss_' + currentDomain() + '/dalfox.json — open it in Termux.'); return; }
+    const domain = runDomainFor(res);
+    const urlsLine = lines.filter(l => l.indexOf('QCS_URLS|') === 0)[0];
+    const nUrls = urlsLine ? parseInt(urlsLine.split('|')[1], 10) || 0 : 0;
+    const found = [];
+    lines.filter(l => l.indexOf('QCS_XSS|') === 0).forEach(l => {
+      const p = l.split('|');
+      const x = { kind: p[1] || 'reflected', verified: p[2] === 'yes', param: p[3] || '', endpoint: p[4] || '', poc: p[5] || '', severity: p[6] || 'Medium', evidence: p[7] || '', pocShown: false };
+      if (!x.endpoint || !isExactHostUrl(x.endpoint, domain)) return;
+      if (!found.some(e => e.endpoint === x.endpoint && e.param === x.param && e.kind === x.kind)) found.push(x);
+    });
+    const fresh = found.filter(x => !(results.xss || []).some(e => e.endpoint === x.endpoint && e.param === x.param && e.kind === x.kind));
+    results.xss = (results.xss || []).concat(fresh).slice(0, 50);
+    saveResults(); renderResults();
+    const nVerified = found.filter(x => x.verified).length;
+    if (found.length) {
+      setPlainResult('Found ' + found.length + ' possible XSS — check each one by hand.', 'Dalfox sent test code to ' + (nUrls ? nUrls + ' URLs' : 'the URLs') + ' with parameters on this host only.' + (nVerified ? ' ' + nVerified + ' of them the test code actually ran in the page — those are the most likely real.' : '') + ' Every item is a lead only — open the test link yourself and see it run before you save it as a finding. Dalfox sends payloads, so only run it on an approved host where the program allows that kind of testing — check the program rules first. Stored XSS is not in this quick check — it needs the bad text to show up on a different page later, so check that by hand. Full report saved in Termux under xss_' + domain + '/.');
+      const g = $('resGroupXss'); if (g) g.classList.add('open');
+    } else {
+      setPlainResult('No XSS found in the URLs checked.', 'Dalfox tested ' + (nUrls ? nUrls + ' URLs' : 'the URLs') + ' with parameters on this host and nothing came back. That is not proof there is nothing there — a clean check is not proof either. Stored XSS is not in this quick check — it needs the bad text to show up on a different page later, so check that by hand. Full report saved in Termux under xss_' + domain + '/.');
     }
     return;
   }
@@ -1408,6 +1535,7 @@ function interpretResult(res){
     setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything. Full lists saved in Termux under crawl_' + domain + '/.' + (dropped.length ? ' Left out ' + dropped.length + ' address' + (dropped.length > 1 ? 'es' : '') + ' from other hosts — only this host counts.' : ''));
     mergeInto(results.js, js, 100); mergeInto(results.api, api, 100); saveResults(); renderResults();
     crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
+    if (params.length) { paramsDone = true; store.set('paramsDone', true); showXssBtn(true); }
     if (list) {
       const show = api.slice(0, 5).concat(js.slice(0, 3));
       list.innerHTML = show.map(u => '<li class="mono" style="font-size:12px;word-break:break-all">' + esc(u) + '</li>').join('')
@@ -1695,7 +1823,7 @@ const RUN_HISTORY_KEY = 'runHistory';
 const RUN_HISTORY_MAX = 20;
 function getRunHistory(){ return store.get(RUN_HISTORY_KEY, []); }
 function runKindLabel(kind){
-  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', 'verify-secret':'Check if key is live', 'update-templates':'Update scanner checks' }[kind] || kind;
+  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', xss:'Check for XSS', 'verify-secret':'Check if key is live', 'update-templates':'Update scanner checks' }[kind] || kind;
 }
 function countResult(res, domain){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
@@ -1729,6 +1857,17 @@ function countResult(res, domain){
     if (spider) c['parameter URLs (archives)'] = spider;
     if (arjun) c['hidden parameters (Arjun)'] = arjun;
     return c;
+  }
+  if (label.indexOf('xss') === 0) {
+    // Same exact-host rule as Results: a QCS_XSS line for another
+    // host must never inflate the history count.
+    const d = (domain || (pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
+    const n = out.split('\n').filter(l => {
+      if (l.indexOf('QCS_XSS|') !== 0) return false;
+      const ep = l.split('|')[4] || '';
+      return isExactHostUrl(ep, d);
+    }).length;
+    return n ? { 'possible XSS': n } : {};
   }
   if (label.indexOf('crawl') === 0) {
     // v2.1.1 Bug 1: history counts use the same exact-host rule as
@@ -2092,6 +2231,7 @@ $('toolList').innerHTML = [
   ['ffuf','/data/data/com.termux/files/home/go/bin/ffuf'],
   ['paramspider','/data/data/com.termux/files/usr/bin/paramspider'],
   ['arjun','/data/data/com.termux/files/usr/bin/arjun'],
+  ['dalfox','/data/data/com.termux/files/home/go/bin/dalfox'],
   ['jsluice','/data/data/com.termux/files/home/go/bin/jsluice'],
   ['trufflehog','/data/data/com.termux/files/home/go/bin/trufflehog'],
   ['gitleaks','/data/data/com.termux/files/home/go/bin/gitleaks']
@@ -2104,6 +2244,7 @@ renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); 
 recoverLastResult(); // Batch 2: show a finished run's saved result if the app was killed mid-run
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); showFfufBtn(true); showParamsBtn(true); }
 if (crawlDone) showJsFindBtn(true);
+if (paramsDone) showXssBtn(true);
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
 </script>
