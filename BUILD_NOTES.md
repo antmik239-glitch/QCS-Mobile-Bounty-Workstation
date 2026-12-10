@@ -1,3 +1,76 @@
+## v2.4.0 — Batch 3 real JS analysis: jsluice, source maps, trufflehog/gitleaks (2026-12-10)
+
+- **Real JavaScript analysis (jsluice):** "Check JavaScript for secrets"
+  now runs jsluice (BishopFox, Go) over the downloaded JS files, on top of
+  the existing regex finder. jsluice parses the real JavaScript syntax
+  tree, so it finds endpoints built while the app runs — string
+  concatenation, fetch() calls, query and body parameters (the EXPR
+  placeholder marks the parts it cannot know) — plus secrets with the
+  code around them as context. Results land in the Results view as a new
+  "JS endpoints" list (dynamic endpoint, file:line, plain-English note:
+  how the app calls it, whether part of the address is built at run
+  time, what it sends) and the existing "Flagged secrets" list now marks
+  jsluice finds with "(jsluice)" and shows the context keys
+  ("Found in code that also mentions: apiKey, apiURL"). If jsluice is
+  not installed, the run falls back to the built-in pattern check and
+  says so plainly — the check never fails just because jsluice is not
+  there. If python3 is missing, jsluice's raw output cannot be read
+  safely, so it is skipped the same way (note, then regex fallback).
+  Install block verified against jsluice's own README:
+  `go install github.com/BishopFox/jsluice/cmd/jsluice@latest`
+  (`urls -S` and `secrets` flags/output fields verified against the
+  upstream docs).
+- **Source-map check:** for each JS file the run asks for `<file>.js.map`
+  with a HEAD request (and a 1-byte range GET if the server will not
+  answer HEAD) — existence + size only, the map itself is NEVER
+  downloaded, so a huge map costs nothing. A map that answers is flagged
+  in Results in plain English ("This site ships its original source code
+  in a map file — it can expose full original source") with its size
+  (KB/MB from the server's own headers).
+- **Is a found key actually live? (trufflehog/gitleaks):** Tools has
+  plain-English guidance — TruffleHog with --only-verified asks the real
+  service whether a key still works; Gitleaks only finds keys and cannot
+  tell you if one is live — with install blocks for both, verified
+  against the projects' own docs (`go install
+  github.com/trufflesecurity/trufflehog/v3@latest` and `go install
+  github.com/gitleaks/gitleaks/v8@latest`). Every secret in Results now
+  has a "Check if this key is live" action: it runs ONLY when Ant taps
+  it on one specific secret and confirms the exact command
+  (`trufflehog filesystem --only-verified` on the one saved JS file the
+  secret came from), behind the same fail-closed gate (scope verified
+  AND approved host). Nothing is verified on its own or in bulk, and the
+  full secret value never reaches the app: trufflehog's raw output
+  (which carries the value) is filtered in Termux and only
+  QCS_VERIFY|YES / QCS_VERIFY|NO comes back. The secret value is also
+  never sent to the app by jsluice: a small python3 step in Termux reads
+  jsluice's JSONL, works out each hit's line number, masks every value
+  to its first 8 characters, and only those masked lines reach the app.
+- Gate unchanged and fail-closed: scope verified AND domain on Approved
+  hosts, same confirm dialog. No auto-exploit, no auto-submit, no WAF
+  bypass/proxy/TLS-spoofing. All localStorage keys unchanged (older
+  saved results gain the new `jsEndpoints` + `sourcemaps` fields on
+  load). Timer/bar cover jsfind (~1–3 min) and verify-secret (~1 min);
+  run history records jsfind counts (endpoints, secrets, source maps).
+- Verified in headless Chromium (CDP driver, harness:
+  /tmp/qcs-v24-verify/build-test.py): 36/36 checks pass — JS clean,
+  jsfind buttons hidden until a crawl, gate blocks jsfind (scope
+  unverified / host not approved) with nothing sent, full jsfind result
+  lists 2 dynamic endpoints + 2 secrets (one jsluice, with context) +
+  1 source map (120.6 KB) in Results with plain-English notes, jsluice-
+  missing and python3-missing fallbacks both say so plainly and still
+  show the regex results, verify-secret gate blocks with an alert and
+  no send, YES → "This key looks live.", NO → "Couldn't confirm…",
+  missing trufflehog → plain install message, history records jsfind
+  counts with durations, old saved results gain the new fields, ffuf
+  and httpx tech parsing still work, nav still switches, version footer
+  is v2.4.0. Two tiny readability fixes found by the harness and
+  applied: parameter/context lists now show "id, format" instead of
+  "id,format". Screenshots: interface/screenshots-v24-verify/
+  (shot-jsfind, shot-tools24, shot-verify). APK v2.4.0 (versionCode 18),
+  apksigner verify passes (v2 + v3). Phone-side Termux runs NOT yet
+  tested — Ant must install jsluice (and trufflehog for live checks)
+  and tap Check JavaScript for secrets on his phone.
+
 ## v2.3.0 — Batch 2 content + parameter discovery: ffuf, ParamSpider, Arjun (2026-12-10)
 
 - **Find hidden pages (ffuf):** new one-tap button in Recon (always there,

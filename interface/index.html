@@ -147,8 +147,9 @@
   .target-line { margin-top:10px; font-size:13px; color:#333; }
   .target-line b { color:#111; }
   /* ---------- results view — everything found, easy to see ----------
-     Six plain lists, no boxes: Live subdomains, JavaScript files, API
-     routes, Flagged secrets, Hidden pages, Hidden parameters. Each group
+     Eight plain lists, no boxes: Live subdomains, JavaScript files, API
+     routes, JS endpoints, Flagged secrets, Source maps, Hidden pages,
+     Hidden parameters. Each group
      taps open to show its items; the summary line at the top says the
      counts in plain English. */
   .res-group { margin-top:8px; }
@@ -267,10 +268,10 @@
       <button class="bigbtn secondary" id="btnParams2" onclick="oneTapParams()">Find hidden parameters</button>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
-      <!-- Results — everything found, easy to see: six plain lists, no digging through the run log. -->
+      <!-- Results — everything found, easy to see: eight plain lists, no digging through the run log. -->
       <div id="resultsView">
         <p class="plain-result" id="resultsSummary">No results yet.</p>
-        <p class="plain-result-sub" id="resultsSub">Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, any possible secrets, hidden pages, and hidden parameters — so you can see it all at a glance.</p>
+        <p class="plain-result-sub" id="resultsSub">Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, endpoints jsluice found inside the JavaScript, any possible secrets, source maps, hidden pages, and hidden parameters — so you can see it all at a glance.</p>
         <p class="plain-result-sub" id="resultsTech" hidden></p>
         <div class="res-group" id="resGroupSub">
           <p class="res-head" onclick="toggleResGroup('resGroupSub')">Live subdomains (<span id="resCountSub">0</span>)</p>
@@ -284,9 +285,17 @@
           <p class="res-head" onclick="toggleResGroup('resGroupApi')">API routes (<span id="resCountApi">0</span>)</p>
           <ul class="res-list" id="resListApi"><li class="res-empty">Nothing yet — tap Crawl site.</li></ul>
         </div>
+        <div class="res-group" id="resGroupJsEndpoints">
+          <p class="res-head" onclick="toggleResGroup('resGroupJsEndpoints')">JS endpoints (<span id="resCountJsEndpoints">0</span>)</p>
+          <ul class="res-list" id="resListJsEndpoints"><li class="res-empty">Nothing yet — tap Crawl site, then Check JavaScript for secrets. jsluice reads the real JavaScript and finds endpoints built while the app runs.</li></ul>
+        </div>
         <div class="res-group" id="resGroupSecrets">
           <p class="res-head" onclick="toggleResGroup('resGroupSecrets')">Flagged secrets (<span id="resCountSecrets">0</span>)</p>
           <ul class="res-list" id="resListSecrets"><li class="res-empty">Nothing yet — tap Crawl site, then Check JavaScript for secrets.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupSourcemaps">
+          <p class="res-head" onclick="toggleResGroup('resGroupSourcemaps')">Source maps (<span id="resCountSourcemaps">0</span>)</p>
+          <ul class="res-list" id="resListSourcemaps"><li class="res-empty">Nothing yet — tap Crawl site, then Check JavaScript for secrets. A source map means the site ships its original source code.</li></ul>
         </div>
         <div class="res-group" id="resGroupHidden">
           <p class="res-head" onclick="toggleResGroup('resGroupHidden')">Hidden pages (<span id="resCountHidden">0</span>)</p>
@@ -404,6 +413,15 @@ command -v katana gau
 ls -l ~/go/bin/katana ~/go/bin/gau</pre>
       <span class="linklike" onclick="copyCrawlInstall()">Copy install block</span>
       <p class="foot-note" id="crawlInstallMsg"></p>
+      <p class="psub">Real JavaScript analysis — install jsluice in Termux first (paste this whole block into Termux). jsluice (BishopFox) reads the actual JavaScript — not just text — so it finds endpoints built while the app runs (string concatenation, fetch() calls, query and body parameters) that a plain text search misses, plus secrets with the code around them. If jsluice is not installed, Check JavaScript for secrets still works — it just uses the built-in pattern check and says so plainly.</p>
+      <pre class="mono" id="jsluiceInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/BishopFox/jsluice/cmd/jsluice@latest
+command -v jsluice
+ls -l ~/go/bin/jsluice</pre>
+      <span class="linklike" onclick="copyJsluiceInstall()">Copy install block</span>
+      <p class="foot-note" id="jsluiceInstallMsg"></p>
       <p class="psub">Live + deduped discover — install dnsx + anew in Termux first (paste this whole block into Termux):</p>
       <pre class="mono" id="dnsxInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
 mkdir -p ~/go/bin
@@ -446,6 +464,24 @@ pip install arjun
 command -v arjun</pre>
       <span class="linklike" onclick="copyArjunInstall()">Copy install block</span>
       <p class="foot-note" id="arjunInstallMsg"></p>
+      <p class="psub">Is a found key actually live? A key in code may be real, dead, or a test value — the only way to know is to ask the service it belongs to. TruffleHog can do that: with --only-verified it checks each key against its real service and only reports the ones that still work. Gitleaks only finds keys — it cannot tell you if one is live. The app never checks a key on its own: verification only happens when you tap “Check if this key is live” on one specific secret and confirm it, and the full key never leaves Termux. Install TruffleHog in Termux first (paste this whole block into Termux):</p>
+      <pre class="mono" id="trufflehogInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/trufflesecurity/trufflehog/v3@latest
+command -v trufflehog
+ls -l ~/go/bin/trufflehog</pre>
+      <span class="linklike" onclick="copyTrufflehogInstall()">Copy install block</span>
+      <p class="foot-note" id="trufflehogInstallMsg"></p>
+      <p class="psub">Finding keys another way — install gitleaks in Termux first (paste this whole block into Termux). Gitleaks scans files for keys using patterns — good for a second opinion on a saved JavaScript file, but it cannot tell you if a key is live. For that, use TruffleHog above.</p>
+      <pre class="mono" id="gitleaksInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/gitleaks/gitleaks/v8@latest
+command -v gitleaks
+ls -l ~/go/bin/gitleaks</pre>
+      <span class="linklike" onclick="copyGitleaksInstall()">Copy install block</span>
+      <p class="foot-note" id="gitleaksInstallMsg"></p>
       <p class="psub">More subdomains from subfinder — free API keys (one-time setup, no cost). Subfinder asks public sources for subdomains. Without any keys it checks about 60% of its sources — the free ones that answer without a login. With free keys it checks about 85–90%, because several good sources only answer when you are signed in. The keys go in a file in Termux, not in this app — the app never sees or stores any key. You only need the ones you want; even one or two help. Run check already uses <span class="mono">subfinder -all</span> (every source, slower but fuller) — the keys just unlock the sources that need them.</p>
       <p class="psub">Where to get each free key — sign up (free), copy the key, paste it into the file below:</p>
       <ul class="plain">
@@ -497,7 +533,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.3.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.4.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -538,17 +574,19 @@ let pendingRun = null; // kind + domain of the run whose result we are waiting f
    build up across runs; switching to a different target clears it so
    you never see another host's results. The raw run log stays
    underneath for reference only — the results are what you read. */
-let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [] });
+let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [], jsEndpoints: [], sourcemaps: [] });
 let crawlDone = store.get('crawlDone', false);
 function saveResults(){ store.set('results', results); }
 function resetResultsFor(domain){
   if (results.domain !== domain) {
-    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [] };
+    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [], jsEndpoints: [], sourcemaps: [] };
     saveResults();
   }
   if (!results.tech) { results.tech = []; saveResults(); } // v2.2.0: older saved results have no tech field
   if (!results.hidden) { results.hidden = []; saveResults(); } // v2.3.0: older saved results have no hidden field
   if (!results.params) { results.params = []; saveResults(); } // v2.3.0: older saved results have no params field
+  if (!results.jsEndpoints) { results.jsEndpoints = []; saveResults(); } // v2.4.0: older saved results have no jsEndpoints field
+  if (!results.sourcemaps) { results.sourcemaps = []; saveResults(); } // v2.4.0: older saved results have no sourcemaps field
 }
 function mergeInto(list, items, max){
   items.forEach(it => { if (it && list.indexOf(it) === -1) list.push(it); });
@@ -580,6 +618,43 @@ const SECRET_EXPLAIN = {
   'token': 'A token written in the code. It may be a real login token, a test value, or a placeholder — check the file.'
 };
 function secretExplain(type){ return SECRET_EXPLAIN[type] || SECRET_EXPLAIN['secret']; }
+/* ---------- jsluice endpoint notes + source-map sizes (v2.4.0) ----------
+   Plain-English note for each endpoint jsluice found: how the app
+   calls it (fetch, jQuery, plain address…), what it sends, and whether
+   part of the address is built while the app runs (EXPR — the part
+   regex would have missed). Source-map sizes are bytes from the
+   server's own headers, shown as KB/MB so Ant can tell at a glance
+   whether a map is worth opening by hand. */
+function fmtBytes(size){
+  if (size == null || size === '' || size === 'unknown') return 'unknown size';
+  const n = parseInt(size, 10);
+  if (isNaN(n)) return 'unknown size';
+  if (n < 1024) return n + ' bytes';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n % 1024 === 0 ? 0 : 1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+function jsEndpointNote(ep){
+  let note;
+  if (ep.type === 'fetch') note = 'Called with fetch() — the app asks the server at this address.';
+  else if (ep.type === 'locationAssignment') note = 'The app sends the browser to this address.';
+  else if (ep.type === 'XMLHttpRequest' || ep.type === 'xhr') note = 'Called with XMLHttpRequest — an older way apps ask the server.';
+  else if (ep.type === '$.ajax' || ep.type === '$.get' || ep.type === '$.post') note = 'Called with jQuery — the app asks the server at this address.';
+  else if (ep.type === 'stringLiteral') note = 'Written as a plain address in the code.';
+  else if (ep.type) note = 'Found in the JavaScript code (' + ep.type + ').';
+  else note = 'Found in the JavaScript code.';
+  if (ep.url && ep.url.indexOf('EXPR') !== -1) note += ' Part of the address is built while the app runs — a plain text search would have missed this.';
+  if (ep.query) note += ' Sends: ' + ep.query.replace(/,/g, ', ') + '.';
+  if (ep.body) note += ' Sends in the body: ' + ep.body.replace(/,/g, ', ') + '.';
+  return note;
+}
+/* jsluice's own kind names (AWSAccessKey, GitHubToken, FirebaseConfig…)
+   mapped onto the app's secret types, so the existing plain-English
+   explanations still apply. Unknown kinds fall back to 'secret'. */
+const JSLUICE_KIND_TYPE = {
+  'AWSAccessKey': 'aws_key', 'AWSSecretKey': 'aws_key',
+  'GCPServiceAccount': 'api_key', 'GitHubToken': 'api_key',
+  'GitHubPersonalAccessToken': 'api_key', 'FirebaseConfig': 'api_key'
+};
 /* Hidden parameters, grouped by endpoint for display: each endpoint
    lists its parameter names by method (archive = seen in an old URL
    in web archives, GET/POST/JSON = Arjun found the site accepts it). */
@@ -598,15 +673,16 @@ function renderResults(){
   const s = $('resultsSummary'), sub = $('resultsSub');
   const nSub = results.subdomains.length, nJs = results.js.length, nApi = results.api.length, nSec = results.secrets.length;
   const nHidden = (results.hidden || []).length, nParams = (results.params || []).length;
-  const total = nSub + nJs + nApi + nSec + nHidden + nParams;
+  const nJsEp = (results.jsEndpoints || []).length, nMaps = (results.sourcemaps || []).length;
+  const total = nSub + nJs + nApi + nSec + nHidden + nParams + nJsEp + nMaps;
   if (s) s.textContent = total === 0
     ? 'No results yet.'
-    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + ', ' + nHidden + ' hidden page' + (nHidden === 1 ? '' : 's') + ', ' + nParams + ' hidden parameter' + (nParams === 1 ? '' : 's') + '.';
+    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nJsEp + ' JS endpoint' + (nJsEp === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + ', ' + nMaps + ' source map' + (nMaps === 1 ? '' : 's') + ', ' + nHidden + ' hidden page' + (nHidden === 1 ? '' : 's') + ', ' + nParams + ' hidden parameter' + (nParams === 1 ? '' : 's') + '.';
   if (sub) sub.textContent = total === 0
-    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, any possible secrets, hidden pages, and hidden parameters — so you can see it all at a glance.'
+    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, endpoints jsluice found inside the JavaScript, any possible secrets, source maps, hidden pages, and hidden parameters — so you can see it all at a glance.'
     : 'Tap a group below to open it. Secrets are leads only — a secret in code may be a test key, a placeholder, or a real key. Open the file in Termux and check before you call it anything. Never use a real secret to log in — report it instead.';
   const homeLine = $('homeResultsLine');
-  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nSec + ' possible secrets · ' + nHidden + ' hidden pages · ' + nParams + ' hidden parameters.';
+  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nJsEp + ' JS endpoints · ' + nSec + ' possible secrets · ' + nMaps + ' source maps · ' + nHidden + ' hidden pages · ' + nParams + ' hidden parameters.';
   const homeLink = $('homeResultsLink'); if (homeLink) homeLink.hidden = total === 0;
   // v2.2.0: detected tech stack, in plain English — what the site runs on.
   const techEl = $('resultsTech');
@@ -631,8 +707,12 @@ function renderResults(){
     u => '<li class="mono" style="font-size:12px">' + esc(u) + '</li>');
   fill('resCountApi', 'resListApi', results.api, 'Nothing yet — tap Crawl site.',
     u => '<li class="mono" style="font-size:12px">' + esc(u) + '</li>');
+  fill('resCountJsEndpoints', 'resListJsEndpoints', results.jsEndpoints || [], 'Nothing yet — tap Crawl site, then Check JavaScript for secrets.',
+    ep => '<li><b><span class="mono" style="font-size:12px">' + (ep.method ? esc(ep.method) + ' ' : '') + esc(ep.url) + '</span></b><br><span class="mono" style="font-size:12px">' + esc(ep.file) + (ep.line ? ':' + esc(ep.line) : '') + '</span><br><span class="res-detail">' + esc(ep.note || jsEndpointNote(ep)) + '</span></li>');
   fill('resCountSecrets', 'resListSecrets', results.secrets, 'Nothing yet — tap Crawl site, then Check JavaScript for secrets.',
-    (sec, i) => '<li><b><span class="res-sev">' + esc(sec.sev) + '</span> — ' + esc(sec.type.replace(/_/g, ' ')) + '</b><br><span class="mono" style="font-size:12px">' + esc(sec.loc) + '</span> <span style="color:#666">' + esc(sec.preview) + '</span><br><span class="res-detail">' + esc(secretExplain(sec.type)) + ' Check it by hand before you call it anything.</span><br><span class="linklike" style="margin-top:6px" onclick="saveSecretAsFinding(' + i + ')">Save as finding</span></li>');
+    (sec, i) => '<li><b><span class="res-sev">' + esc(sec.sev) + '</span> — ' + esc(sec.type.replace(/_/g, ' ')) + '</b>' + (sec.src === 'jsluice' ? ' <span style="color:#666">(jsluice)</span>' : '') + '<br><span class="mono" style="font-size:12px">' + esc(sec.loc) + '</span> <span style="color:#666">' + esc(sec.preview) + '</span><br><span class="res-detail">' + esc(secretExplain(sec.type)) + ' Check it by hand before you call it anything.</span>' + (sec.context ? '<br><span class="res-detail">Found in code that also mentions: ' + esc(sec.context.replace(/,/g, ', ')) + '.</span>' : '') + '<br><span class="linklike" style="margin-top:6px" onclick="saveSecretAsFinding(' + i + ')">Save as finding</span><span class="linklike" style="margin-top:6px;margin-left:18px" onclick="checkSecretLive(' + i + ')">Check if this key is live</span><br><span class="res-detail">Checking asks the real service if the key still works — only when you tap it and confirm. Nothing is checked on its own. See Tools for how it works.</span></li>');
+  fill('resCountSourcemaps', 'resListSourcemaps', results.sourcemaps || [], 'Nothing yet — tap Crawl site, then Check JavaScript for secrets.',
+    sm => '<li><span class="mono" style="font-size:12px">' + esc(sm.url) + '</span> — ' + esc(fmtBytes(sm.size)) + '<br><span class="res-detail">This site ships its original source code in a map file — it can expose full original source. The map was NOT downloaded, only checked for size (' + esc(fmtBytes(sm.size)) + '). Open it in Termux by hand if you want to look — never download a huge map on a slow connection without checking its size first.</span></li>');
   fill('resCountHidden', 'resListHidden', results.hidden || [], 'Nothing yet — tap Find hidden pages.',
     h => '<li><span class="mono" style="font-size:12px">' + esc(h.url) + '</span> — status ' + esc(h.status) + '<br><span class="res-detail">A page that is not linked anywhere but still answers. A 403 means it exists but wants a login first. Open it and check by hand before you call it anything.</span></li>');
   fill('resCountParams', 'resListParams', groupParams(results.params || []), 'Nothing yet — tap Find hidden parameters.',
@@ -651,6 +731,40 @@ function saveSecretAsFinding(i){
   store.set('findings', findings);
   renderFindings();
   alert('Saved as a finding. Check it by hand before you call it real — open the file in Termux and see if the value is real or a test/placeholder.');
+}
+/* ---------- check if one key is live (v2.4.0) ----------
+   Only ever runs because Ant tapped "Check if this key is live" on
+   one specific secret AND confirmed the exact command. It runs
+   trufflehog --only-verified on the one saved JavaScript file the
+   secret came from — trufflehog asks the real service whether the
+   key still works. The app never sees the full key: trufflehog's
+   raw output (which carries the value) is filtered in Termux, and
+   only YES/NO comes back. Nothing is verified on its own, nothing
+   is verified in bulk, and the check never logs the user in or
+   uses the key — it only asks whether it is still valid. */
+function checkSecretLive(i){
+  const sec = results.secrets[i]; if (!sec) return;
+  const domain = currentDomain();
+  const file = (sec.loc || '').split(':')[0];
+  if (!file || !/^[0-9]+\.js$/.test(file)) {
+    alert('This secret has no saved JavaScript file to check — it came from an older run. Run Check JavaScript for secrets again, then try.');
+    return;
+  }
+  const cmd = 'trufflehog filesystem --only-verified crawl_' + domain + '/js/' + file;
+  if (!IN_APP) {
+    alert('To check this key, paste this into Termux:\n\n' + cmd + '\n\nTruffleHog asks the real service if the key still works — only this one saved file. Install it first from Tools if it is not installed. Nothing is checked until you run that command.');
+    return;
+  }
+  if (!gateOk(domain)) return;
+  if (!confirm('Check if this key is live?\n\n' + cmd + '\n\nTruffleHog will ask the real service this key belongs to whether it still works — only this one saved file, only because you asked. The app never sees the full key, and the key is never used to log in.')) return;
+  let r;
+  try { r = JSON.parse(QCS.verifySecret(domain, JSON.stringify(approvedHosts), scopeVerified, file, true)); }
+  catch(e){ alert('Could not send to Termux: ' + e); return; }
+  if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux('verify-secret', domain, 'BLOCKED: ' + (r.error || 'unknown')); return; }
+  pendingRun = { kind: 'verify-secret', domain: domain };
+  startRunTimer('verify-secret');
+  setPlainResult('Checking if this key is live…', 'TruffleHog is asking the real service — only this one saved file. This can take a minute.');
+  logTermux('verify-secret', domain, 'Sent to Termux (id ' + r.executionId + ') — output returns here when it finishes.');
 }
 
 /* ---------- run timer + estimate bar ----------
@@ -673,6 +787,7 @@ const RUN_EXPECTED = {
   'jsfind': { sec: 120, label: 'about 1–3 minutes' },
   'ffuf': { sec: 90, label: 'about 1–2 minutes' },
   'params': { sec: 240, label: 'about 3–5 minutes — ParamSpider checks web archives first, then Arjun tests the site itself' },
+  'verify-secret': { sec: 60, label: 'about a minute' },
   'update-templates': { sec: 75, label: 'about 30 seconds to 2 minutes' }
 };
 let runTimer = null; // { kind, startedAt, expectedSec, expectedLabel, intervalId }
@@ -744,7 +859,7 @@ function termuxCmd(kind, domain){
   if (kind === 'httpx') return 'httpx -u https://' + domain + ' -silent -status-code -title -tech-detect -server -content-length -ip -cname';
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
   if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
-  if (kind === 'jsfind') return 'Search the JavaScript files from the crawl for API endpoints and secrets (this host only — reads files already saved in Termux, touches no other site)';
+  if (kind === 'jsfind') return 'Check JavaScript with jsluice (real JavaScript parser — finds endpoints built while the app runs) + source-map check + the built-in pattern check (this host only — reads files already saved in Termux, touches no other site)';
   if (kind === 'ffuf') return 'ffuf -u https://' + domain + '/FUZZ -w ~/QCS-Bounty/wordlists/common-paths.txt -mc 200,204,301,302,307,308,401,403 -rate 10 (tries common hidden page names, rate-limited, this host only)';
   if (kind === 'params') return 'ParamSpider (web archives only — no traffic to the site) + Arjun GET/POST/JSON --ratelimit 5 on ' + domain + ' (active, rate-limited, this host only)';
   if (kind === 'update-templates') return 'nuclei -update-templates  (updates the scanner checks — no target host, touches nothing on any site)';
@@ -926,6 +1041,21 @@ function copyArjunInstall(){
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
   const m = $('arjunInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
 }
+function copyJsluiceInstall(){
+  const el = $('jsluiceInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('jsluiceInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
+function copyTrufflehogInstall(){
+  const el = $('trufflehogInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('trufflehogInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
+function copyGitleaksInstall(){
+  const el = $('gitleaksInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('gitleaksInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
 function copySubfinderKeys(){
   const el = $('subfinderKeys');
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
@@ -970,6 +1100,18 @@ function interpretResult(res){
     if (res.exitCode === 0) { setPlainResult('Scanner checks updated.', 'Nuclei downloaded the latest checks. Your next scan uses the new ones.'); return; }
     const last = out.split('\n').filter(l => l.trim()).slice(-1)[0] || '';
     setPlainResult('Update didn’t finish.', 'Termux said: ' + last.slice(0, 140));
+    return;
+  }
+  // verify-secret — one key, one saved file, only because Ant tapped
+  // "Check if this key is live" and confirmed the exact command.
+  // Termux sends back only QCS_VERIFY|YES or QCS_VERIFY|NO — the raw
+  // trufflehog output (which carries the full key) is filtered there,
+  // so the full value never reaches the app or its run log.
+  if (label.indexOf('verify-secret') === 0) {
+    if (res.exitCode === -1) { setPlainResult('Check didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    if (/QCS_ERROR|Missing tool/i.test(out)) { setPlainResult('Couldn’t check — trufflehog isn’t installed yet.', 'Install trufflehog in Termux first (see Tools), then tap “Check if this key is live” again. Nothing was checked.'); return; }
+    if (/QCS_VERIFY\|YES/.test(out)) { setPlainResult('This key looks live.', 'TruffleHog asked the real service and it answered — the key still works. Do not use it to log in. Report it instead, with the file and line, and save it as a finding.'); return; }
+    setPlainResult('Couldn’t confirm this key is live.', 'TruffleHog checked and nothing came back verified — the key may be dead, a test key, or the service didn’t answer. That doesn’t prove it’s safe. Treat it as a lead and check the file by hand.');
     return;
   }
   const isScan = label.indexOf('scan') === 0;
@@ -1121,9 +1263,18 @@ function interpretResult(res){
   }
   // jsfind — deep JavaScript check. Termux returns lines the template
   // built from the saved files: QCS_SECRET|SEV|TYPE|file:line|preview,
-  // QCS_API|url, QCS_JS|url. Previews are already masked in Termux
-  // (first few characters only) — full secret values never reach the
-  // app. Everything here is a lead only.
+  // QCS_API|url, QCS_JS|url (the built-in pattern check, as before),
+  // plus, when jsluice is installed, QCS_JSURL|file|line|method|type|
+  // url|queryParams|bodyParams and QCS_JSECRET|SEV|kind|file:line|key|
+  // preview|context-keys — jsluice parsed the real JavaScript syntax
+  // tree, so these endpoints can be built dynamically (string
+  // concatenation, fetch() calls) and carry their file and line.
+  // QCS_SOURCEMAP|url|size|code lines list any .js.map that answers.
+  // QCS_NOTE lines say plainly when jsluice (or python3, needed to
+  // read its output) is missing — then the pattern check is the whole
+  // result, and the run still succeeds. Previews are already masked
+  // in Termux (first few characters only) — full secret values never
+  // reach the app. Everything here is a lead only.
   if (label.indexOf('jsfind') === 0) {
     const lines = out.split('\n').map(l => l.trim()).filter(l => l);
     if (res.exitCode === -1) {
@@ -1140,7 +1291,16 @@ function interpretResult(res){
     }
     const secrets = lines.filter(l => l.indexOf('QCS_SECRET|') === 0).map(l => {
       const p = l.split('|');
-      return { sev: p[1] || 'MEDIUM', type: p[2] || 'secret', loc: p[3] || '', preview: p[4] || '' };
+      return { sev: p[1] || 'MEDIUM', type: p[2] || 'secret', loc: p[3] || '', preview: p[4] || '', src: 'regex' };
+    });
+    // jsluice secrets — same shape, plus the kind jsluice reported,
+    // the keys of the object it was found in (context, not values),
+    // and a marker so the list shows which finder found it.
+    lines.filter(l => l.indexOf('QCS_JSECRET|') === 0).forEach(l => {
+      const p = l.split('|');
+      const kind = p[2] || 'secret';
+      const sec = { sev: p[1] || 'MEDIUM', type: JSLUICE_KIND_TYPE[kind] || 'secret', loc: p[3] || '', preview: p[5] || '', src: 'jsluice', kind: kind, context: p[6] || '' };
+      if (!secrets.some(e => e.type === sec.type && e.loc === sec.loc && e.preview === sec.preview)) secrets.push(sec);
     });
     const jsUrls = lines.filter(l => l.indexOf('QCS_JS|') === 0).map(l => l.slice(7));
     // v2.1.1 Bug 2: a QCS_API line is not automatically this site's.
@@ -1154,16 +1314,51 @@ function interpretResult(res){
       if (!h || h === domain) return u;
       return u + ' — called by the site, but hosted elsewhere (third-party)';
     });
+    // jsluice endpoints — one per (url, method, file); the note is
+    // built here so the Results view just shows it.
+    const jsEndpoints = [];
+    lines.filter(l => l.indexOf('QCS_JSURL|') === 0).forEach(l => {
+      const p = l.split('|');
+      const ep = { file: p[1] || '', line: p[2] || '', method: p[3] || '', type: p[4] || '', url: p[5] || '', query: p[6] || '', body: p[7] || '' };
+      if (!ep.url) return;
+      if (jsEndpoints.some(e => e.url === ep.url && e.method === ep.method && e.file === ep.file)) return;
+      ep.note = jsEndpointNote(ep);
+      jsEndpoints.push(ep);
+    });
+    const sourcemaps = [];
+    lines.filter(l => l.indexOf('QCS_SOURCEMAP|') === 0).forEach(l => {
+      const p = l.split('|');
+      if (!p[1] || sourcemaps.some(e => e.url === p[1])) return;
+      sourcemaps.push({ url: p[1], size: p[2] || 'unknown', code: p[3] || '' });
+    });
+    const jsluiceUsed = jsEndpoints.length > 0 || lines.some(l => l.indexOf('QCS_JSECRET|') === 0);
+    const jsluiceNote = lines.filter(l => l.indexOf('QCS_NOTE|') === 0).map(l => l.slice(9))[0] || '';
     mergeInto(results.js, jsUrls, 100); mergeInto(results.api, apiUrls, 100);
+    results.jsEndpoints = (results.jsEndpoints || []).concat(jsEndpoints.filter(e => !(results.jsEndpoints || []).some(x => x.url === e.url && x.method === e.method && x.file === e.file))).slice(0, 100);
+    results.sourcemaps = (results.sourcemaps || []).concat(sourcemaps.filter(e => !(results.sourcemaps || []).some(x => x.url === e.url))).slice(0, 20);
     results.secrets = secrets.slice(0, 50); saveResults(); renderResults();
     crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
     const hi = secrets.filter(s => s.sev === 'HIGH').length;
+    const jsluiceLine = jsluiceUsed
+      ? 'Checked with jsluice — it reads the real JavaScript, so it found endpoints built while the app runs that a text search would have missed.'
+      : jsluiceNote.indexOf('jsluice is not installed') !== -1
+        ? 'jsluice isn’t installed yet, so the built-in pattern check ran instead — install it from Tools for the deeper check.'
+        : jsluiceNote.indexOf('python3 is not installed') !== -1
+          ? 'jsluice ran, but python3 isn’t installed, so its results couldn’t be read — the built-in pattern check ran instead.'
+          : 'jsluice found nothing extra this time — the built-in pattern check ran as well.';
+    const mapLine = sourcemaps.length
+      ? ' Found ' + sourcemaps.length + ' source map' + (sourcemaps.length > 1 ? 's' : '') + ' — the site ships its original source code in a map file.'
+      : '';
     if (secrets.length) {
-      setPlainResult('Found ' + secrets.length + ' possible secret' + (secrets.length > 1 ? 's' : '') + ' in JavaScript' + (hi ? ' — ' + hi + ' look serious' : '') + '. Check each one by hand.', 'Leads only. A secret in code may be a test key, a placeholder, or a real key — open the file in Termux and check. Never use a real secret to log in — report it instead. Full lists saved in Termux under crawl_' + currentDomain() + '/.');
+      setPlainResult('Found ' + secrets.length + ' possible secret' + (secrets.length > 1 ? 's' : '') + ' in JavaScript' + (hi ? ' — ' + hi + ' look serious' : '') + '. Check each one by hand.', 'Leads only. A secret in code may be a test key, a placeholder, or a real key — open the file in Termux and check. Never use a real secret to log in — report it instead. ' + jsluiceLine + mapLine + ' Full lists saved in Termux under crawl_' + currentDomain() + '/.');
       const g = $('resGroupSecrets'); if (g) g.classList.add('open');
+    } else if (jsEndpoints.length) {
+      setPlainResult('No secrets found, but jsluice found ' + jsEndpoints.length + ' endpoint' + (jsEndpoints.length > 1 ? 's' : '') + ' built while the app runs.', 'Checked ' + jsUrls.length + ' JavaScript file' + (jsUrls.length === 1 ? '' : 's') + ' and found ' + apiUrls.length + ' API route' + (apiUrls.length === 1 ? '' : 's') + ' inside them — see Results below. ' + jsluiceLine + mapLine + ' A clean check is not proof there is nothing there.');
+      const g = $('resGroupJsEndpoints'); if (g) g.classList.add('open');
     } else {
-      setPlainResult('No secrets found in the JavaScript files checked.', 'Checked ' + jsUrls.length + ' JavaScript file' + (jsUrls.length === 1 ? '' : 's') + ' and found ' + apiUrls.length + ' API route' + (apiUrls.length === 1 ? '' : 's') + ' inside them — see Results below. A clean check is not proof there is nothing there.');
+      setPlainResult('No secrets found in the JavaScript files checked.', 'Checked ' + jsUrls.length + ' JavaScript file' + (jsUrls.length === 1 ? '' : 's') + ' and found ' + apiUrls.length + ' API route' + (apiUrls.length === 1 ? '' : 's') + ' inside them — see Results below. ' + jsluiceLine + mapLine + ' A clean check is not proof there is nothing there.');
     }
+    if (sourcemaps.length) { const g = $('resGroupSourcemaps'); if (g) g.classList.add('open'); }
     return;
   }
   // discover — stdout is live, deduped hosts (recon.sh finds them,
@@ -1345,18 +1540,23 @@ const RUN_HISTORY_KEY = 'runHistory';
 const RUN_HISTORY_MAX = 20;
 function getRunHistory(){ return store.get(RUN_HISTORY_KEY, []); }
 function runKindLabel(kind){
-  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', 'update-templates':'Update scanner checks' }[kind] || kind;
+  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', 'verify-secret':'Check if key is live', 'update-templates':'Update scanner checks' }[kind] || kind;
 }
 function countResult(res, domain){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
   const label = (res.label || '').toLowerCase();
   if (label.indexOf('update-templates') === 0) return {};
+  if (label.indexOf('verify-secret') === 0) return {};
   if (label.indexOf('jsfind') === 0) {
-    const secrets = out.split('\n').filter(l => l.indexOf('QCS_SECRET|') === 0).length;
+    const secrets = out.split('\n').filter(l => l.indexOf('QCS_SECRET|') === 0 || l.indexOf('QCS_JSECRET|') === 0).length;
     const api = out.split('\n').filter(l => l.indexOf('QCS_API|') === 0).length;
+    const endpoints = out.split('\n').filter(l => l.indexOf('QCS_JSURL|') === 0).length;
+    const maps = out.split('\n').filter(l => l.indexOf('QCS_SOURCEMAP|') === 0).length;
     const c = {};
     if (secrets) c['possible secrets'] = secrets;
     if (api) c['API routes in JS'] = api;
+    if (endpoints) c['JS endpoints (jsluice)'] = endpoints;
+    if (maps) c['source maps'] = maps;
     return c;
   }
   if (label.indexOf('scan') === 0) {
@@ -1735,7 +1935,10 @@ $('toolList').innerHTML = [
   ['amass','/data/data/com.termux/files/home/go/bin/amass'],
   ['ffuf','/data/data/com.termux/files/home/go/bin/ffuf'],
   ['paramspider','/data/data/com.termux/files/usr/bin/paramspider'],
-  ['arjun','/data/data/com.termux/files/usr/bin/arjun']
+  ['arjun','/data/data/com.termux/files/usr/bin/arjun'],
+  ['jsluice','/data/data/com.termux/files/home/go/bin/jsluice'],
+  ['trufflehog','/data/data/com.termux/files/home/go/bin/trufflehog'],
+  ['gitleaks','/data/data/com.termux/files/home/go/bin/gitleaks']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();

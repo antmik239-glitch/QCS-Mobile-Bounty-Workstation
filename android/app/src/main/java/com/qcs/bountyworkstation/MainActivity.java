@@ -62,7 +62,11 @@ import java.util.regex.Pattern;
  *     when scopeVerified is true. Discovered hostnames are never enough.
  *   - Only ten fixed command templates exist (discover / scan /
  *     subfinder / httpx / nuclei / crawl / jsfind / ffuf / params /
- *     update-templates). The domain is validated against
+ *     update-templates), plus one narrow verify-secret action that
+ *     runs trufflehog --only-verified on one already-saved JavaScript
+ *     file, only after the user taps "Check if this key is live" on
+ *     that secret and confirms the exact command. The domain is
+ *     validated against
  *     ^[A-Za-z0-9.-]+$ and against the approved list; no other text
  *     from the UI ever reaches a shell.
  *     update-templates is the one exception to the host gate: it touches
@@ -91,6 +95,8 @@ public class MainActivity extends Activity {
     private static final String GAU = "/data/data/com.termux/files/home/go/bin/gau";
     private static final String AMASS = "/data/data/com.termux/files/home/go/bin/amass";
     private static final String FFUF = "/data/data/com.termux/files/home/go/bin/ffuf";
+    private static final String JSLUICE = "/data/data/com.termux/files/home/go/bin/jsluice";
+    private static final String TRUFFLEHOG = "/data/data/com.termux/files/home/go/bin/trufflehog";
     private static final String PARAMSPIDER = "/data/data/com.termux/files/usr/bin/paramspider";
     private static final String ARJUN = "/data/data/com.termux/files/usr/bin/arjun";
     private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
@@ -440,57 +446,132 @@ public class MainActivity extends Activity {
                 if (script == null) {
                     return denied(res, "Unknown command: " + kind);
                 }
-                if (!isTermuxInstalled()) {
-                    return denied(res, "Termux is not installed on this phone.");
-                }
-                if (checkSelfPermission(RUN_COMMAND_PERMISSION)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    return denied(res, "QCS does not have the Termux RUN_COMMAND "
-                            + "permission yet. Grant it in Settings > Apps > QCS > "
-                            + "Permissions > Additional permissions, then tap Run again.");
-                }
-
-                int executionId = EXECUTION_ID.getAndIncrement();
-                Intent resultIntent = new Intent(MainActivity.this, MainActivity.class);
-                resultIntent.setAction(RESULT_ACTION);
-                resultIntent.putExtra("execution_id", executionId);
-                // No host for update-templates, so the label is just the kind.
-                String runLabel = domain.isEmpty() ? kind : kind + " " + domain;
-                resultIntent.putExtra("label", runLabel);
-                resultIntent.putExtra("kind", kind);
-                int flags = PendingIntent.FLAG_ONE_SHOT;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    flags |= PendingIntent.FLAG_MUTABLE;
-                }
-                PendingIntent pending = PendingIntent.getActivity(
-                        MainActivity.this, executionId, resultIntent, flags);
-
-                Intent intent = new Intent();
-                intent.setClassName(TERMUX_PACKAGE, "com.termux.app.RunCommandService");
-                intent.setAction("com.termux.RUN_COMMAND");
-                intent.putExtra("com.termux.RUN_COMMAND_PATH", TERMUX_BASH);
-                intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
-                        new String[]{"-c", script});
-                intent.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME);
-                intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", background);
-                intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
-                intent.putExtra("com.termux.RUN_COMMAND_LABEL",
-                        "QCS: " + runLabel);
-                intent.putExtra("com.termux.RUN_COMMAND_DESCRIPTION",
-                        "QCS Mobile Bounty Workstation — approved host only, "
-                                + "rate-limited, non-destructive.");
-                intent.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);
-
-                startService(intent);
-                res.put("ok", true);
-                res.put("executionId", executionId);
-                res.put("command", script);
-                res.put("background", background);
-                Log.i(TAG, "Sent to Termux id=" + executionId + " kind=" + kind
-                        + " domain=" + domain + " background=" + background);
-                return res.toString();
+                return sendToTermux(res, kind, domain, script, background);
             } catch (Exception e) {
                 Log.e(TAG, "termuxRun failed", e);
+                try {
+                    JSONObject res = new JSONObject();
+                    return denied(res, "Could not send to Termux: " + e.getMessage()
+                            + " — open Termux once first, then tap Run again.");
+                } catch (Exception ignored) {
+                    return "{\"ok\":false,\"error\":\"Termux send failed\"}";
+                }
+            }
+        }
+
+        /**
+         * Send one already-built script to Termux and return the
+         * {ok, executionId, command, background} JSON. Shared by
+         * termuxRun and verifySecret so the Termux-installed check,
+         * the RUN_COMMAND permission check and the PendingIntent
+         * result handling stay identical for both.
+         */
+        private String sendToTermux(JSONObject res, String kind, String domain,
+                                    String script, boolean background) throws Exception {
+            if (!isTermuxInstalled()) {
+                return denied(res, "Termux is not installed on this phone.");
+            }
+            if (checkSelfPermission(RUN_COMMAND_PERMISSION)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return denied(res, "QCS does not have the Termux RUN_COMMAND "
+                        + "permission yet. Grant it in Settings > Apps > QCS > "
+                        + "Permissions > Additional permissions, then tap Run again.");
+            }
+            int executionId = EXECUTION_ID.getAndIncrement();
+            Intent resultIntent = new Intent(MainActivity.this, MainActivity.class);
+            resultIntent.setAction(RESULT_ACTION);
+            resultIntent.putExtra("execution_id", executionId);
+            // No host for update-templates, so the label is just the kind.
+            String runLabel = domain.isEmpty() ? kind : kind + " " + domain;
+            resultIntent.putExtra("label", runLabel);
+            resultIntent.putExtra("kind", kind);
+            int flags = PendingIntent.FLAG_ONE_SHOT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags |= PendingIntent.FLAG_MUTABLE;
+            }
+            PendingIntent pending = PendingIntent.getActivity(
+                    MainActivity.this, executionId, resultIntent, flags);
+
+            Intent intent = new Intent();
+            intent.setClassName(TERMUX_PACKAGE, "com.termux.app.RunCommandService");
+            intent.setAction("com.termux.RUN_COMMAND");
+            intent.putExtra("com.termux.RUN_COMMAND_PATH", TERMUX_BASH);
+            intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
+                    new String[]{"-c", script});
+            intent.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME);
+            intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", background);
+            intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+            intent.putExtra("com.termux.RUN_COMMAND_LABEL",
+                    "QCS: " + runLabel);
+            intent.putExtra("com.termux.RUN_COMMAND_DESCRIPTION",
+                    "QCS Mobile Bounty Workstation — approved host only, "
+                            + "rate-limited, non-destructive.");
+            intent.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);
+
+            startService(intent);
+            res.put("ok", true);
+            res.put("executionId", executionId);
+            res.put("command", script);
+            res.put("background", background);
+            Log.i(TAG, "Sent to Termux id=" + executionId + " kind=" + kind
+                    + " domain=" + domain + " background=" + background);
+            return res.toString();
+        }
+
+        /**
+         * Check whether one flagged secret is live (v2.4.0).
+         * Runs trufflehog --only-verified on ONE already-saved
+         * JavaScript file in Termux — the file the secret came from
+         * (crawl_&lt;domain&gt;/js/&lt;N&gt;.js). Nothing is verified
+         * unless the user taps "Check if this key is live" on that
+         * secret and confirms the exact command in the app first.
+         * The full secret value never reaches the app: trufflehog's
+         * raw JSON output (which carries the value) is piped through
+         * grep, and only QCS_VERIFY|YES or QCS_VERIFY|NO comes back.
+         * Same fail-closed gate as every other run: scope verified
+         * AND domain on the approved list. The file name is validated
+         * to ^[0-9]+\.js$ so no other path can ever be passed in.
+         */
+        @JavascriptInterface
+        public String verifySecret(String domain, String approvedJson,
+                                   boolean scopeVerified, String file, boolean background) {
+            try {
+                JSONObject res = new JSONObject();
+                if (!scopeVerified) {
+                    return denied(res, "Scope is NOT verified. Read the HackerOne "
+                            + "policy and mark the target verified in the app first.");
+                }
+                if (domain == null) {
+                    return denied(res, "Missing command or domain.");
+                }
+                domain = domain.trim().toLowerCase();
+                if (!HOSTNAME.matcher(domain).matches()) {
+                    return denied(res, "Not a valid exact hostname: " + domain);
+                }
+                JSONArray approved = new JSONArray(approvedJson == null ? "[]" : approvedJson);
+                boolean onList = false;
+                for (int i = 0; i < approved.length(); i++) {
+                    if (domain.equalsIgnoreCase(approved.optString(i, "").trim())) {
+                        onList = true;
+                        break;
+                    }
+                }
+                if (!onList) {
+                    return denied(res, "Hostname is not on your approved list: " + domain
+                            + ". Add only exact hostnames from the official policy.");
+                }
+                if (file == null || !file.matches("^[0-9]+\\.js$")) {
+                    return denied(res, "Not a saved JavaScript file: " + file);
+                }
+                String script = "TF=$(command -v trufflehog || echo " + TRUFFLEHOG + "); "
+                        + "if [ ! -x \"$TF\" ]; then "
+                        + "echo 'QCS_ERROR: Missing tool: trufflehog. In Termux run: go install github.com/trufflesecurity/trufflehog/v3@latest'; exit 2; fi; "
+                        + "F=crawl_" + domain + "/js/" + file + "; "
+                        + "if [ ! -s \"$F\" ]; then echo 'QCS_ERROR: Saved JavaScript file not found: " + file + " — run Check JavaScript for secrets again.'; exit 2; fi; "
+                        + "if \"$TF\" filesystem --only-verified --json \"$F\" 2>/dev/null | grep -q '\"Verified\": *true'; then echo 'QCS_VERIFY|YES'; else echo 'QCS_VERIFY|NO'; fi";
+                return sendToTermux(res, "verify-secret", domain, script, background);
+            } catch (Exception e) {
+                Log.e(TAG, "verifySecret failed", e);
                 try {
                     JSONObject res = new JSONObject();
                     return denied(res, "Could not send to Termux: " + e.getMessage()
@@ -610,9 +691,10 @@ public class MainActivity extends Activity {
                             + " 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
                             + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt';";
                 case "jsfind":
-                    // Deep JavaScript check (v2.0.0): reads the JavaScript
-                    // files the crawl already downloaded into Termux and
-                    // searches INSIDE them — file-first, never from a pipe.
+                    // Deep JavaScript check (v2.0.0, real parser in v2.4.0):
+                    // reads the JavaScript files the crawl already
+                    // downloaded into Termux and searches INSIDE them —
+                    // file-first, never from a pipe.
                     // 1) Take the .js URLs from the saved crawl files
                     //    (crawl_<domain>/katana.txt + gau.txt) -> js-urls.txt.
                     //    Only URLs on the exact approved host are kept
@@ -623,13 +705,42 @@ public class MainActivity extends Activity {
                     // 2) Download up to 20 of them into crawl_<domain>/js/
                     //    (curl, 15s each) and record url -> file in
                     //    js-files.txt.
-                    // 3) Grep inside each file for API endpoints and
+                    // 3) Source-map check (v2.4.0): for each JS file, ask
+                    //    for <file>.js.map with a HEAD request (and a
+                    //    1-byte range GET if the server will not answer
+                    //    HEAD) — existence + size only, the map itself is
+                    //    NEVER downloaded, so a huge map costs nothing.
+                    //    A map that answers is one QCS_SOURCEMAP|url|size|
+                    //    code line, saved to sourcemaps.txt.
+                    // 4) jsluice (v2.4.0, BishopFox, Go): if installed, it
+                    //    parses the real JavaScript syntax tree —
+                    //    `urls -S` finds endpoints built dynamically
+                    //    (string concatenation, fetch() calls, query/body
+                    //    params — the EXPR placeholder marks the parts it
+                    //    cannot know) and `secrets` finds keys with their
+                    //    surrounding object as context. Both write JSONL
+                    //    (jsluice-urls.jsonl / jsluice-secrets.jsonl).
+                    //    jsluice's secrets output carries FULL secret
+                    //    values, so it is NEVER sent to the app: a small
+                    //    python3 step reads the JSONL, works out each
+                    //    hit's line number in its file, masks every value
+                    //    to its first 8 characters, and emits only
+                    //    QCS_JSURL|file|line|method|type|url|query|body and
+                    //    QCS_JSECRET|SEV|kind|file:line|key|preview|
+                    //    context-keys lines to jsluice.txt. If jsluice is
+                    //    missing, a QCS_NOTE says so plainly and the run
+                    //    falls back to the regex finder below — the check
+                    //    never fails just because jsluice is not there.
+                    //    If python3 is missing, jsluice's raw output
+                    //    cannot be read safely, so it is skipped the same
+                    //    way (note, then regex fallback).
+                    // 5) Grep inside each file for API endpoints and
                     //    secrets, and emit one machine-readable line per
                     //    hit: QCS_SECRET|SEV|TYPE|file:line|preview,
                     //    QCS_API|url, QCS_JS|url. Previews are masked in
                     //    Termux (first few characters only) — full secret
                     //    values NEVER reach the app or its run log.
-                    // 4) The whole scan is also saved to
+                    // 6) The whole scan is also saved to
                     //    crawl_<domain>/js-scan.txt, and the app reads the
                     //    saved file back (cat) instead of trusting a pipe.
                     // Severity: AWS keys, Bearer tokens and API keys are
@@ -648,6 +759,125 @@ public class MainActivity extends Activity {
                             + "echo 'QCS_ERROR: No JavaScript files in the crawl results — nothing to check.'; exit 2; fi; "
                             + "i=0; : > crawl_" + domain + "/js-files.txt; "
                             + "while read -r U; do i=$((i+1)); curl -sL --max-time 15 -o crawl_" + domain + "/js/$i.js \"$U\" 2>/dev/null || true; echo \"$U crawl_" + domain + "/js/$i.js\" >> crawl_" + domain + "/js-files.txt; done < crawl_" + domain + "/js-urls.txt; "
+                            + ": > crawl_" + domain + "/sourcemaps.txt; "
+                            + "while read -r U; do B=$(echo \"$U\" | sed 's/[?#].*//'); MAP=\"$B.map\"; "
+                            + "H=$(curl -s -D - -o /dev/null --max-time 10 -I \"$MAP\" 2>/dev/null || true); "
+                            + "CODE=$(echo \"$H\" | head -n 1 | awk '{print $2}'); "
+                            + "SIZE=$(echo \"$H\" | grep -i '^content-length:' | tr -d '\\r' | awk '{print $2}' | head -n 1); "
+                            + "if [ \"$CODE\" != \"200\" ] && [ \"$CODE\" != \"206\" ]; then "
+                            + "R=$(curl -s -D - -o /dev/null --max-time 10 -r 0-0 \"$MAP\" 2>/dev/null || true); "
+                            + "CODE=$(echo \"$R\" | head -n 1 | awk '{print $2}'); "
+                            + "SIZE=$(echo \"$R\" | grep -i '^content-range:' | tr -d '\\r' | sed 's/.*\\///' | head -n 1); fi; "
+                            + "case \"$CODE\" in 200|206) echo \"QCS_SOURCEMAP|$MAP|${SIZE:-unknown}|$CODE\" >> crawl_" + domain + "/sourcemaps.txt;; esac; "
+                            + "done < crawl_" + domain + "/js-urls.txt; "
+                            + "cat crawl_" + domain + "/sourcemaps.txt; "
+                            + "JS=$(command -v jsluice || echo " + JSLUICE + "); "
+                            + "if [ -x \"$JS\" ]; then "
+                            + "\"$JS\" urls -S crawl_" + domain + "/js/*.js > crawl_" + domain + "/jsluice-urls.jsonl 2>/dev/null || true; "
+                            + "\"$JS\" secrets crawl_" + domain + "/js/*.js > crawl_" + domain + "/jsluice-secrets.jsonl 2>/dev/null || true; "
+                            + "if command -v python3 >/dev/null 2>&1; then "
+                            + "python3 - <<'PYEOF' > crawl_" + domain + "/jsluice.txt 2>/dev/null || true\n"
+                            + "import json, glob, os\n"
+                            + "D = 'crawl_" + domain + "'\n"
+                            + "jsdir = D + '/js'\n"
+                            + "texts = {}\n"
+                            + "for f in sorted(glob.glob(jsdir + '/*.js')):\n"
+                            + "    try:\n"
+                            + "        texts[os.path.basename(f)] = open(f, errors='replace').read()\n"
+                            + "    except Exception:\n"
+                            + "        pass\n"
+                            + "def line_of(fname, needle):\n"
+                            + "    t = texts.get(fname, '')\n"
+                            + "    if not needle or not t:\n"
+                            + "        return ''\n"
+                            + "    i = t.find(needle)\n"
+                            + "    if i < 0:\n"
+                            + "        return ''\n"
+                            + "    return str(t.count(chr(10), 0, i) + 1)\n"
+                            + "def clean(s):\n"
+                            + "    return (s or '').replace('|', '/').replace(chr(10), ' ').strip()\n"
+                            + "def mask(v):\n"
+                            + "    return (v[:8] + '…') if v else ''\n"
+                            + "urls = {}\n"
+                            + "fn = D + '/jsluice-urls.jsonl'\n"
+                            + "if os.path.exists(fn):\n"
+                            + "    for ln in open(fn, errors='replace'):\n"
+                            + "        try:\n"
+                            + "            o = json.loads(ln)\n"
+                            + "        except Exception:\n"
+                            + "            continue\n"
+                            + "        u = o.get('url') or ''\n"
+                            + "        if not u:\n"
+                            + "            continue\n"
+                            + "        typ = o.get('type') or ''\n"
+                            + "        m = o.get('method') or ''\n"
+                            + "        q = ','.join(o.get('queryParams') or [])\n"
+                            + "        b = ','.join(o.get('bodyParams') or [])\n"
+                            + "        src = o.get('source') or ''\n"
+                            + "        fnm = os.path.basename(o.get('filename') or '')\n"
+                            + "        score = (0 if typ == 'stringLiteral' else 1) + (1 if m else 0)\n"
+                            + "        cur = urls.get(u)\n"
+                            + "        if cur is None or score > cur[0]:\n"
+                            + "            urls[u] = (score, m, typ, q, b, src, fnm)\n"
+                            + "keep = []\n"
+                            + "for u, (score, m, typ, q, b, src, fnm) in urls.items():\n"
+                            + "    if typ == 'stringLiteral':\n"
+                            + "        drop = False\n"
+                            + "        for u2 in urls:\n"
+                            + "            if u2 != u and u2.startswith(u):\n"
+                            + "                drop = True\n"
+                            + "        if drop:\n"
+                            + "            continue\n"
+                            + "    keep.append((u, m, typ, q, b, src, fnm))\n"
+                            + "for (u, m, typ, q, b, src, fnm) in sorted(keep):\n"
+                            + "    static = u.split('EXPR')[0]\n"
+                            + "    needle = static if len(static) >= 8 else (src.split(chr(10))[0][:40] if src else '')\n"
+                            + "    ln = line_of(fnm, needle)\n"
+                            + "    if not ln and src:\n"
+                            + "        ln = line_of(fnm, src.split(chr(10))[0][:40])\n"
+                            + "    print('QCS_JSURL|%s|%s|%s|%s|%s|%s|%s' % (clean(fnm), ln, clean(m), clean(typ), clean(u), clean(q), clean(b)))\n"
+                            + "seen = set()\n"
+                            + "fn = D + '/jsluice-secrets.jsonl'\n"
+                            + "if os.path.exists(fn):\n"
+                            + "    for ln in open(fn, errors='replace'):\n"
+                            + "        try:\n"
+                            + "            o = json.loads(ln)\n"
+                            + "        except Exception:\n"
+                            + "            continue\n"
+                            + "        kind = o.get('kind') or 'secret'\n"
+                            + "        data = o.get('data') or {}\n"
+                            + "        if not isinstance(data, dict):\n"
+                            + "            data = {}\n"
+                            + "        sev = str(o.get('severity') or 'medium').upper()\n"
+                            + "        fnm = os.path.basename(o.get('filename') or '')\n"
+                            + "        ctx = o.get('context')\n"
+                            + "        ctxkeys = ','.join(sorted(ctx.keys())) if isinstance(ctx, dict) else ''\n"
+                            + "        val = ''\n"
+                            + "        vkey = ''\n"
+                            + "        for k in ('secret', 'value', 'key', 'match'):\n"
+                            + "            v = data.get(k)\n"
+                            + "            if isinstance(v, str) and v and v != '<redacted>':\n"
+                            + "                val = v\n"
+                            + "                vkey = k\n"
+                            + "                break\n"
+                            + "        if not val:\n"
+                            + "            for k, v in data.items():\n"
+                            + "                if isinstance(v, str) and v and v != '<redacted>':\n"
+                            + "                    val = v\n"
+                            + "                    vkey = k\n"
+                            + "                    break\n"
+                            + "        if not val:\n"
+                            + "            continue\n"
+                            + "        ln = line_of(fnm, val[:16]) or line_of(fnm, vkey)\n"
+                            + "        key = (kind, fnm, ln, mask(val))\n"
+                            + "        if key in seen:\n"
+                            + "            continue\n"
+                            + "        seen.add(key)\n"
+                            + "        print('QCS_JSECRET|%s|%s|%s:%s|%s|%s|%s' % (sev, clean(kind), clean(fnm), ln, clean(vkey), mask(val), clean(ctxkeys)))\n"
+                            + "PYEOF\n"
+                            + "cat crawl_" + domain + "/jsluice.txt; "
+                            + "else echo 'QCS_NOTE|jsluice ran, but python3 is not installed, so its results could not be read — using the built-in pattern check instead.'; fi; "
+                            + "else echo 'QCS_NOTE|jsluice is not installed — using the built-in pattern check instead. In Termux run: go install github.com/BishopFox/jsluice/cmd/jsluice@latest'; fi; "
                             + "{ while read -r U F; do echo \"QCS_JS|$U\"; done < crawl_" + domain + "/js-files.txt; "
                             + "for F in crawl_" + domain + "/js/*.js; do [ -s \"$F\" ] || continue; B=$(basename \"$F\"); "
                             + "grep -n -E -o 'AKIA[0-9A-Z]{16}' \"$F\" 2>/dev/null | head -n 3 | while IFS=: read -r L M; do echo \"QCS_SECRET|HIGH|aws_key|$B:$L|${M:0:8}…\"; done; "
@@ -657,7 +887,7 @@ public class MainActivity extends Activity {
                             + "grep -n -E -o '/(api|graphql|rest|v[0-9]+)/[A-Za-z0-9/_.-]+' \"$F\" 2>/dev/null | head -n 5 | while IFS=: read -r L M; do echo \"QCS_API|$M\"; done; "
                             + "grep -n -E -o 'https?://[A-Za-z0-9.-]+\\.[a-z]{2,}[/A-Za-z0-9._~:/?#@!$&()*+,;=%-]*' \"$F\" 2>/dev/null | head -n 5 | while IFS=: read -r L M; do echo \"QCS_API|$M\"; done; "
                             + "done; } | sort -u | tee crawl_" + domain + "/js-scan.txt; "
-                            + "echo 'QCS_FILES: crawl_" + domain + "/js-urls.txt crawl_" + domain + "/js-files.txt crawl_" + domain + "/js-scan.txt';";
+                            + "echo 'QCS_FILES: crawl_" + domain + "/js-urls.txt crawl_" + domain + "/js-files.txt crawl_" + domain + "/js-scan.txt crawl_" + domain + "/jsluice.txt crawl_" + domain + "/sourcemaps.txt';";
                 case "ffuf":
                     // Hidden directories/files (v2.3.0): ffuf tries the
                     // app's own list of common page/file names against
