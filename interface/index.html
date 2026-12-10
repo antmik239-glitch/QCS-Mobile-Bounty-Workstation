@@ -305,6 +305,7 @@
           <p class="res-head" onclick="toggleResGroup('resGroupParams')">Hidden parameters (<span id="resCountParams">0</span>)</p>
           <ul class="res-list" id="resListParams"><li class="res-empty">Nothing yet — tap Find hidden parameters.</li></ul>
         </div>
+        <span class="linklike" onclick="go('idor')">Test for IDOR — check whether one account can see another account’s data</span>
       </div>
       <p class="run-timer" id="reconTimer" hidden></p>
       <div class="run-bar" id="reconBar" hidden><i></i></div>
@@ -357,6 +358,7 @@
       <span class="linklike" onclick="addFinding()">+ Add finding</span>
       <ul class="plain" id="findingList" style="margin-top:22px"></ul>
       <p class="foot-note">Tap a finding to see what it means, in plain English.</p>
+      <span class="linklike" onclick="go('idor')">Test for IDOR — walkthrough for checking whether one account can see another’s data</span>
       <div id="findingExplain" hidden>
         <p class="plain-result" id="explainTitle"></p>
         <p class="plain-result-sub" id="explainAsset"></p>
@@ -369,10 +371,49 @@
         <p class="explain-h">The five qualification checks</p>
         <ul class="plain" id="explainChecks"></ul>
         <span class="linklike" onclick="useFindingInReport()">Use in report</span>
+        <span class="linklike" style="margin-left:18px" id="explainIdorLink" onclick="go('idor')" hidden>Test for IDOR</span>
         <span class="linklike" style="margin-left:18px" onclick="closeExplain()">Close</span>
       </div>
       <p class="foot-note">Qualify every lead on all five:</p>
       <ul class="plain" id="checks"></ul>
+    </div>
+  </section>
+
+  <!-- TEST FOR IDOR (Batch 4) -->
+  <section class="view legible" id="view-idor">
+    <div class="wrap">
+      <h1 class="ptitle">Test for IDOR</h1>
+      <p class="psub">IDOR means the site lets you see or change another user’s stuff just by changing a number in the address — like opening user 124 when you are user 123. The site never checked that the data was yours. It is the most common beginner bug in 2026 reports, and the most realistic first bounty — because you check it by hand, with two test accounts, no scanner needed.</p>
+      <p class="psub">This check is done by hand in your browser. The app sends nothing and runs nothing for this — no Termux run, no payloads. Never use another real user’s account. Only your own two test accounts.</p>
+      <p class="psub" id="idorScopeNote"></p>
+      <p class="explain-h">How it works — five steps</p>
+      <ol class="steps">
+        <li><span class="num">1</span><b>Make two test accounts.</b> For Unity: self-register with a @bugcrowdninja.com email. For Hyatt or Confluence: two test accounts on the target’s own test setup — never another real user’s account.</li>
+        <li><span class="num">2</span><b>Log in as Account A</b> and open something that belongs to A — a profile, an order, a booking, a file, an API object — and note the ID in the address or the API request.</li>
+        <li><span class="num">3</span><b>Log in as Account B, swap in A’s ID</b> — same page, same request, just A’s number instead of B’s — and see if the server serves A’s data.</li>
+        <li><span class="num">4</span><b>Check what changed:</b> can B read A’s data (read IDOR), change it, or delete it (changing or deleting is the higher-value case)?</li>
+        <li><span class="num">5</span><b>If yes: save it as a finding</b> below, with the exact steps, the two IDs, and screenshots — the finding explainer already explains what it means, and Reports can use it.</li>
+      </ol>
+      <p class="explain-h">Dead ends — not bugs</p>
+      <p class="psub">If B gets “not allowed”, a 403, or only sees B’s own data — that is <b>NOT a bug</b>. The site checked, and the check works. Note it below and move on. What to try next: a different object type (profile, then order, then file), a different endpoint, or the API instead of the web page — check the API route list from the crawl (Recon → API routes).</p>
+      <p class="psub">If the ID is a random long token — a UUID, a long string of letters and numbers with dashes, like 550e8400-e29b-41d4-a716-446655440000 — that you cannot guess, that is usually safe. The site is not using a simple number you can change. Move on to a different object.</p>
+      <p class="explain-h">Checklist — tap each row to change it</p>
+      <p class="psub">Pick the target, then tap each object you try. It cycles: not tried yet → tried, blocked (not a bug) → found it, B saw A’s data. Your ticks save on the phone.</p>
+      <p class="psub" id="idorTargetPicker"></p>
+      <ul class="plain" id="idorChecklist"></ul>
+      <div id="idorSaveForm" hidden>
+        <p class="explain-h">Save it as a finding</p>
+        <p class="psub">Fill in the exact IDs — a finding without them is not provable.</p>
+        <div class="field"><label>Object — what B opened</label><input type="text" id="idorObject" placeholder="e.g. Profile"></div>
+        <div class="field"><label>Account A’s ID</label><input type="text" id="idorIdA" placeholder="e.g. user 123 / order 456"></div>
+        <div class="field"><label>Account B’s ID</label><input type="text" id="idorIdB" placeholder="e.g. user 124 / order 457"></div>
+        <p class="explain-h">What could B do?</p>
+        <ul class="plain" id="idorImpactList"></ul>
+        <div class="field"><label>Steps + evidence</label><textarea id="idorSteps" placeholder="Steps to reproduce&#10;1. &#10;2. &#10;&#10;Evidence&#10;[screenshots — add them to the report]"></textarea></div>
+        <button class="bigbtn" onclick="saveIdorFinding()">Save as finding</button>
+        <p class="foot-note" id="idorSaveMsg"></p>
+      </div>
+      <p class="foot-note">Stop as soon as B sees A’s data. Do not read it, change it, or share it — one screenshot of the page is enough proof. A scanner hit is only a lead; this one you prove by hand.</p>
     </div>
   </section>
 
@@ -533,7 +574,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.4.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.5.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -765,6 +806,120 @@ function checkSecretLive(i){
   startRunTimer('verify-secret');
   setPlainResult('Checking if this key is live…', 'TruffleHog is asking the real service — only this one saved file. This can take a minute.');
   logTermux('verify-secret', domain, 'Sent to Termux (id ' + r.executionId + ') — output returns here when it finishes.');
+}
+
+/* ---------- IDOR / BOLA testing helper (Batch 4) ----------
+   A manual walkthrough only — no Termux run, no payloads sent by the
+   app, nothing automated. Ant checks by hand in his browser with two
+   of his own test accounts, ticks off what he tried, and saves a
+   positive check as a finding with the exact steps and the two IDs.
+   State lives in its own localStorage key (qcs:idorChecks) so no
+   existing saved data is touched. Checklist rows cycle: 0 not tried
+   → 1 tried, blocked (not a bug) → 2 found it, B saw A's data. */
+const IDOR_TARGETS = {
+  unity: { label: 'Unity', asset: 'services.unity.com',
+    scope: 'Unity scope: 9 exact hosts only — id, api, cloud, store, pay, player-login and services.unity.com, plus the Unity Editor LTS archive and the Unity Hub download. No wildcard. Subdomain takeovers and automated-tool reports are excluded — manual checking is the whole game.' },
+  hyatt: { label: 'Hyatt', asset: 'www.hyatt.com',
+    scope: 'Hyatt scope: only www.hyatt.com is approved. en, blogo and homepage2 are leads only — do not test them until they are verified in scope.' },
+  confluence: { label: 'Confluence', asset: 'your Confluence test instance',
+    scope: 'Confluence scope: this only works on your own test instance. Make your own test instance first, and test the macros there by hand — never on a real company’s Confluence.' }
+};
+const IDOR_OBJECTS = [
+  { k: 'profile', label: 'Profile' },
+  { k: 'order', label: 'Order or booking' },
+  { k: 'file', label: 'File or download' },
+  { k: 'api', label: 'API object (from the crawl)' },
+  { k: 'message', label: 'Message or comment' },
+  { k: 'other', label: 'Other object' }
+];
+const IDOR_STATES = ['Not tried yet', 'Tried — blocked (not a bug)', 'Found it — B saw A’s data'];
+const IDOR_IMPACTS = [
+  { k: 'read', label: 'Read — B could see A’s data' },
+  { k: 'change', label: 'Change — B could change A’s data (higher value)' },
+  { k: 'delete', label: 'Delete — B could delete A’s data (higher value)' }
+];
+let idor = store.get('idorChecks', { target: 'unity', checks: { unity: {}, hyatt: {}, confluence: {} }, impact: 'read' });
+if (!idor.checks) idor.checks = { unity: {}, hyatt: {}, confluence: {} };
+if (!idor.checks.unity) idor.checks.unity = {};
+if (!idor.checks.hyatt) idor.checks.hyatt = {};
+if (!idor.checks.confluence) idor.checks.confluence = {};
+if (!IDOR_TARGETS[idor.target]) idor.target = 'unity';
+if (!idor.impact) idor.impact = 'read';
+function idorChecksFor(t){ if (!idor.checks[t]) idor.checks[t] = {}; return idor.checks[t]; }
+function idorState(k){ return idorChecksFor(idor.target)[k] || 0; }
+function idorFoundObjects(){ return IDOR_OBJECTS.filter(o => idorState(o.k) === 2); }
+function setIdorTarget(t){
+  if (!IDOR_TARGETS[t]) return;
+  idor.target = t; store.set('idorChecks', idor); renderIdor();
+}
+function cycleIdor(k){
+  const c = idorChecksFor(idor.target);
+  c[k] = ((c[k] || 0) + 1) % 3;
+  store.set('idorChecks', idor); renderIdor();
+}
+function setIdorImpact(k){
+  idor.impact = k; store.set('idorChecks', idor); renderIdorImpact();
+}
+function renderIdorImpact(){
+  const el = $('idorImpactList'); if (!el) return;
+  el.innerHTML = IDOR_IMPACTS.map(im =>
+    '<li class="check ' + (idor.impact === im.k ? 'done' : '') + '" onclick="setIdorImpact(\'' + im.k + '\')">' + im.label + '</li>').join('');
+}
+function idorStepsTemplate(objLabel){
+  const t = IDOR_TARGETS[idor.target];
+  return 'Steps to reproduce:\n'
+    + '1. Made two test accounts (A and B) on ' + t.label + '.\n'
+    + '2. Logged in as Account A, opened A’s ' + objLabel.toLowerCase() + ', noted the ID.\n'
+    + '3. Logged in as Account B, swapped in A’s ID in the same page/request.\n'
+    + '4. B saw A’s data (' + (IDOR_IMPACTS.filter(i => i.k === idor.impact)[0] || IDOR_IMPACTS[0]).label.toLowerCase() + ').\n\n'
+    + 'Evidence:\n[URL where it happened]\n[screenshots — add them to the report]\n[timestamp]\n\n'
+    + 'Note: stopped as soon as B saw A’s data. Did not read, change or share anyone else’s real data.';
+}
+function renderIdor(){
+  const note = $('idorScopeNote');
+  if (note) note.textContent = IDOR_TARGETS[idor.target].scope;
+  const picker = $('idorTargetPicker');
+  if (picker) picker.innerHTML = Object.keys(IDOR_TARGETS).map(t =>
+    '<span class="linklike" style="margin-top:6px;margin-right:18px;' + (idor.target === t ? 'border-bottom-width:2px;' : 'opacity:.55') + '" onclick="setIdorTarget(\'' + t + '\')">' + IDOR_TARGETS[t].label + '</span>').join('');
+  const list = $('idorChecklist');
+  if (list) list.innerHTML = IDOR_OBJECTS.map(o => {
+    const s = idorState(o.k);
+    return '<li class="check ' + (s === 2 ? 'done' : '') + '" onclick="cycleIdor(\'' + o.k + '\')"><b>' + o.label + '</b> — ' + IDOR_STATES[s] + '</li>';
+  }).join('');
+  renderIdorImpact();
+  const found = idorFoundObjects();
+  const form = $('idorSaveForm');
+  if (form) {
+    form.hidden = found.length === 0;
+    if (found.length) {
+      const objEl = $('idorObject');
+      if (objEl && !objEl.value) objEl.value = found[0].label;
+      const stepsEl = $('idorSteps');
+      if (stepsEl && !stepsEl.value) stepsEl.value = idorStepsTemplate(found[0].label);
+    }
+  }
+}
+function saveIdorFinding(){
+  const found = idorFoundObjects();
+  if (!found.length) { alert('Nothing to save yet — tick an object as “Found it” first.'); return; }
+  const objLabel = ($('idorObject').value || '').trim() || found[0].label;
+  const idA = ($('idorIdA').value || '').trim();
+  const idB = ($('idorIdB').value || '').trim();
+  if (!idA || !idB) { alert('Fill in both IDs first — the finding needs Account A’s ID and Account B’s ID, exactly as they appeared.'); return; }
+  const t = IDOR_TARGETS[idor.target];
+  const impact = (IDOR_IMPACTS.filter(i => i.k === idor.impact)[0] || IDOR_IMPACTS[0]).label;
+  const title = 'IDOR — B could ' + idor.impact + ' A’s ' + objLabel.toLowerCase() + ' (' + t.label + ')';
+  findings.push({ t: title, a: t.asset });
+  store.set('findings', findings);
+  const ev = store.get('evidence', {});
+  ev[findings.length - 1] = 'IDOR / broken access — ' + objLabel + ' on ' + t.label + ' (' + t.asset + ')\n'
+    + 'Account A’s ID: ' + idA + '\nAccount B’s ID: ' + idB + '\nWhat B could do: ' + impact + '\n\n'
+    + ($('idorSteps').value || idorStepsTemplate(objLabel));
+  store.set('evidence', ev);
+  renderFindings();
+  const msg = $('idorSaveMsg');
+  if (msg) msg.textContent = 'Saved as a finding. Open it in Findings to see what it means, or use it in a report.';
+  alert('Saved as a finding: ' + title + '\n\nOpen it in Findings to see what it means in plain English, or use it in a report. Add your screenshots to the report before you submit anything.');
 }
 
 /* ---------- run timer + estimate bar ----------
@@ -1706,7 +1861,7 @@ function clearRunHistory(){
    draggable in both states and its position still persists in
    qcs:navPos. Collapsed/expanded state persists in qcs:navCollapsed. */
 let navCollapsed = store.get('navCollapsed', false);
-const NAV_LABELS = { home:'Home', recon:'Recon', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings' };
+const NAV_LABELS = { home:'Home', recon:'Recon', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings', idor:'Test for IDOR' };
 function applyNavCollapsed(collapsed){
   navCollapsed = collapsed;
   const navEl = $('nav'), tog = $('navToggle');
@@ -1863,6 +2018,7 @@ function explainFinding(i){
   $('explainReal').textContent = e.real;
   $('explainNext').innerHTML = e.next.map(n => '<li>' + esc(n) + '</li>').join('');
   renderExplainChecks();
+  const idorLink = $('explainIdorLink'); if (idorLink) idorLink.hidden = e.k.indexOf('idor') === -1;
   $('findingExplain').hidden = false;
   $('findingExplain').scrollIntoView();
   const v = document.querySelector('.view.active');
@@ -1941,7 +2097,7 @@ $('toolList').innerHTML = [
   ['gitleaks','/data/data/com.termux/files/home/go/bin/gitleaks']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
-renderNotes(); renderTargets(); renderFindings(); renderChecks();
+renderNotes(); renderTargets(); renderFindings(); renderChecks(); renderIdor();
 const _savedDraft = store.get('reportDraft', '');
 if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();

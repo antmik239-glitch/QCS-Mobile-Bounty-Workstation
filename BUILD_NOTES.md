@@ -1,3 +1,61 @@
+## v2.5.0 — Batch 4 IDOR/BOLA testing helper (2026-12-10)
+
+- **Manual IDOR/BOLA walkthrough, no new tab:** a new "Test for IDOR"
+  view, reached from Findings and from the Results view in Recon (plus a
+  "Test for IDOR" link inside the explainer of any IDOR finding). Plain
+  English, no jargon: what IDOR is, five steps (make two test accounts —
+  for Unity self-register with a @bugcrowdninja.com email, for Hyatt /
+  Confluence two test accounts on the target's own test setup, never
+  another real user's account; log in as A and note the ID; log in as B
+  and swap in A's ID; check whether B can read, change or delete A's
+  data — changing/deleting is the higher-value case; if yes, save it as
+  a finding with the exact steps, the two IDs and screenshots).
+- **Dead-end guidance, stated plainly:** if B gets "not allowed", a 403,
+  or only sees B's own data, that is NOT a bug — the site checked, and
+  the check works — with what to try next (different object type,
+  different endpoint, API instead of the web page, check the API route
+  list from the crawl). If the ID is a random long token (UUID) that
+  cannot be guessed, that is usually safe — move on.
+- **Scope notes per target:** Unity's 9 exact hosts only (id, api,
+  cloud, store, pay, player-login, services.unity.com + Unity Editor
+  LTS archive + Unity Hub download), no wildcard, subdomain takeovers
+  and automated-tool reports excluded — manual checking is the whole
+  game. Hyatt: only www.hyatt.com approved, en/blogo/homepage2 are
+  leads only. Confluence: needs Ant's own test instance, manual macro
+  testing.
+- **Per-target checklist, saved on the phone:** six object types
+  (Profile, Order or booking, File or download, API object from the
+  crawl, Message or comment, Other object), one tap cycles not tried →
+  tried, blocked (not a bug) → found it, B saw A's data. State is kept
+  per target (Unity / Hyatt / Confluence) in one new localStorage key
+  (qcs:idorChecks) — all existing keys unchanged.
+- **Save as finding, wired into the flow:** when any object is ticked
+  "found it", a form appears with the object prefilled, fields for
+  Account A's ID and Account B's ID (both required — a finding without
+  them is not provable), what B could do (read / change / delete,
+  single choice), and a steps + evidence box prefilled with the
+  walkthrough steps. Saving adds the finding (title e.g. "IDOR — B
+  could read A's profile (Unity)", asset services.unity.com) and stores
+  the full steps + both IDs as evidence (qcs:evidence, same pattern as
+  "Save last output as evidence"). The saved finding opens the existing
+  IDOR explainer, which now shows a "Test for IDOR" link; non-IDOR
+  findings hide it.
+- Manual only, by design: the helper sends nothing to Termux, runs no
+  command, and needs no scope gate — it is a walkthrough Ant does by
+  hand in his browser. No auto-exploit, no auto-submit. Gate, one-tap
+  flow, timer/bar and Results view untouched.
+- Verified in headless Chromium with a stubbed Termux bridge (harness:
+  /tmp/qcs-v25-verify/build-test.py): 24/24 checks pass — JS clean,
+  helper opens with 5 steps + dead-end guidance, scope notes per
+  target, checklist cycles and persists per target, save blocked
+  without both IDs, save lands in Findings with title/asset/evidence
+  (both IDs, steps), explainer link shows only for IDOR findings, zero
+  Termux calls through the whole flow, gate/discover/ffuf unregressed.
+  Screenshots: interface/screenshots-v25-verify/ (shot-idor,
+  shot-idor-saved). APK v2.5.0 (versionCode 19), apksigner verify
+  passes (v2 + v3). Phone-side use NOT verified — Ant must try the
+  walkthrough on his phone.
+
 ## v2.4.0 — Batch 3 real JS analysis: jsluice, source maps, trufflehog/gitleaks (2026-12-10)
 
 - **Real JavaScript analysis (jsluice):** "Check JavaScript for secrets"

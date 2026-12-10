@@ -6,7 +6,7 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 2.4.0 (versionCode 18)
+- Version: 2.5.0 (versionCode 19)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)
@@ -42,14 +42,14 @@ is, and the built-in pattern check as fallback — previews masked, leads
 only; any secret can be checked with TruffleHog's --only-verified only
 when Ant taps "Check if this key is live" on that one secret and
 confirms), one-tap "Find hidden pages" (ffuf, common page/file names, rate-limited, this host only), one-tap "Find hidden parameters" (ParamSpider mines web archives first — no traffic to the site — then Arjun brute-forces hidden GET/POST/JSON parameters, rate-limited, this host only), `approved_hosts.txt` warning), Targets
-(Hyatt, scope NOT verified), Findings (tap any finding for a plain-English explainer — what it means, real or false positive, what to check next, plus the 5 qualification checks; "Use in report" fills the report draft), Reports (draft + copy, never auto-submits), Tools
+(Hyatt, scope NOT verified), Findings (tap any finding for a plain-English explainer — what it means, real or false positive, what to check next, plus the 5 qualification checks; "Use in report" fills the report draft; "Test for IDOR" is a manual walkthrough for checking whether one account can see another's data — two test accounts, a per-target checklist, dead-end guidance, and "Save as finding" with the exact steps and both IDs), Reports (draft + copy, never auto-submits), Tools
 (subfinder / httpx / nuclei / dnsx / anew / katana / gau / amass / ffuf / paramspider / arjun / jsluice / trufflehog / gitleaks with the Termux paths; amass install block is now v5; a free-API-keys section explains the one-time `~/.config/subfinder/provider-config.yaml` setup — Chaos, Censys, GitHub, SecurityTrails, VirusTotal — with no key ever stored in the app), Settings (strict
 verified-scope-only).
 
 ## Install the APK
 
 Get the APK from the latest download link sent with the release
-(currently `QCS-Workstation-v2.4.0.apk`) — there is no GitHub Releases
+(currently `QCS-Workstation-v2.5.0.apk`) — there is no GitHub Releases
 page for this repo, so the APK is shared as a download link, not a
 release — or build it below.
 
