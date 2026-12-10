@@ -60,10 +60,11 @@ import java.util.regex.Pattern;
  * SAFETY — enforced in Java as well as in the web UI, fail-closed:
  *   - Only exact hostnames on the approved list may be used, and only
  *     when scopeVerified is true. Discovered hostnames are never enough.
- *   - Only eight fixed command templates exist (discover / scan /
- *     subfinder / httpx / nuclei / crawl / jsfind / update-templates). The domain
- *     is validated against ^[A-Za-z0-9.-]+$ and against the approved
- *     list; no other text from the UI ever reaches a shell.
+ *   - Only ten fixed command templates exist (discover / scan /
+ *     subfinder / httpx / nuclei / crawl / jsfind / ffuf / params /
+ *     update-templates). The domain is validated against
+ *     ^[A-Za-z0-9.-]+$ and against the approved list; no other text
+ *     from the UI ever reaches a shell.
  *     update-templates is the one exception to the host gate: it touches
  *     no host at all — it only refreshes nuclei's own template library
  *     (nuclei -update-templates) — so it needs no scope check and no
@@ -89,6 +90,9 @@ public class MainActivity extends Activity {
     private static final String KATANA = "/data/data/com.termux/files/home/go/bin/katana";
     private static final String GAU = "/data/data/com.termux/files/home/go/bin/gau";
     private static final String AMASS = "/data/data/com.termux/files/home/go/bin/amass";
+    private static final String FFUF = "/data/data/com.termux/files/home/go/bin/ffuf";
+    private static final String PARAMSPIDER = "/data/data/com.termux/files/usr/bin/paramspider";
+    private static final String ARJUN = "/data/data/com.termux/files/usr/bin/arjun";
     private static final String RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND";
     private static final String RESULT_ACTION = "com.qcs.bountyworkstation.TERMUX_RESULT";
     private static final String PREFS = "qcs_termux";
@@ -380,7 +384,7 @@ public class MainActivity extends Activity {
         /**
          * Run one whitelisted recon command in Termux.
          *
-         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | jsfind | update-templates
+         * @param kind        one of discover | scan | subfinder | httpx | nuclei | crawl | jsfind | ffuf | params | update-templates
          * @param domain      exact hostname, must be on approvedHosts
          *                    (ignored for update-templates — it touches no host)
          * @param approvedJson JSON array of approved exact hostnames
@@ -654,6 +658,89 @@ public class MainActivity extends Activity {
                             + "grep -n -E -o 'https?://[A-Za-z0-9.-]+\\.[a-z]{2,}[/A-Za-z0-9._~:/?#@!$&()*+,;=%-]*' \"$F\" 2>/dev/null | head -n 5 | while IFS=: read -r L M; do echo \"QCS_API|$M\"; done; "
                             + "done; } | sort -u | tee crawl_" + domain + "/js-scan.txt; "
                             + "echo 'QCS_FILES: crawl_" + domain + "/js-urls.txt crawl_" + domain + "/js-files.txt crawl_" + domain + "/js-scan.txt';";
+                case "ffuf":
+                    // Hidden directories/files (v2.3.0): ffuf tries the
+                    // app's own list of common page/file names against
+                    // the exact approved host only (https://<domain>/FUZZ
+                    // — the wordlist entry is the only variable part, so
+                    // no URL can escape to another host). Rate-limited
+                    // (-rate 10, 10 threads) and matched on the statuses
+                    // that mean "something is there" (200/204/redirects/
+                    // 401/403 — a 403 means the page exists but wants a
+                    // login). The wordlist is written by the app itself
+                    // to ~/QCS-Bounty/wordlists/common-paths.txt (no
+                    // download needed) and reused on later runs. Results
+                    // go to ffuf_<domain>/ffuf.json (machine-readable)
+                    // and ffuf_<domain>/ffuf.txt (the plain lines the app
+                    // reads back: "admin [Status: 200, ...]"). Silent
+                    // mode (-s) prints only matches, so the returned
+                    // output is just the hits.
+                    return "FF=$(command -v ffuf || echo " + FFUF + "); "
+                            + "if [ ! -x \"$FF\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: ffuf. In Termux run: go install github.com/ffuf/ffuf/v2@latest'; exit 2; fi; "
+                            + "mkdir -p ffuf_" + domain + " ~/QCS-Bounty/wordlists; "
+                            + "WL=~/QCS-Bounty/wordlists/common-paths.txt; "
+                            + "if [ ! -s \"$WL\" ]; then printf 'admin\\nadministrator\\nlogin\\ndashboard\\napi\\napi/v2\\napi/v1\\nbackup\\n.env\\n.git\\nrobots.txt\\nsitemap.xml\\nconfig\\nconfig.php\\nwp-admin\\nwp-login.php\\ntest\\ndev\\nstaging\\ndebug\\nconsole\\npanel\\nportal\\naccount\\naccounts\\nusers\\nuser\\nregister\\nsignup\\nsignin\\nauth\\noauth\\nsso\\nsettings\\nprofile\\nsearch\\nupload\\nuploads\\nfiles\\nstatic\\nassets\\nmedia\\nimages\\ninternal\\nprivate\\nsecure\\nserver-status\\nphpinfo.php\\ninfo.php\\n.well-known/security.txt\\ngraphql\\nrest\\nv1\\nv2\\nv3\\ndocs\\nhelp\\nsupport\\nstatus\\nhealth\\nmetrics\\ncpanel\\nwebmail\\nmail\\ngit\\n.svn\\nbackup.zip\\ndb.sql\\nold\\nnew\\nbeta\\ndemo\\nsandbox\\npreview\\napp\\nmobile\\nblog\\nshop\\nstore\\ncart\\ncheckout\\npay\\nbilling\\napi-docs\\nswagger\\nopenapi.json\\nxmlrpc.php\\nindex.php\\nhome\\nabout\\ncontact\\ncareers\\nlegal\\nprivacy\\nterms\\nfeed\\ndownload\\nexport\\ncron\\njobs\\nmonitor\\nlogs\\ntmp\\ncache\\nvendor\\npackage.json\\nREADME.md\\ninstall\\ninstall.php\\nsetup\\nforgot-password\\nreset-password\\nverify\\napi.php\\nsitemap\\nadmin/login\\nuser/login\\nauth/login\\nlogin.php\\nsign-in\\nsign-up\\n.htaccess\\n.DS_Store\\nwp-config.php\\nconfig.json\\nerror.log\\nbackup.tar.gz\\n' > \"$WL\"; fi; "
+                            + "\"$FF\" -u https://" + domain + "/FUZZ -w \"$WL\" -mc 200,204,301,302,307,308,401,403 -rate 10 -t 10 -timeout 10 -s -o ffuf_" + domain + "/ffuf.json -of json > ffuf_" + domain + "/ffuf.txt 2>/dev/null || true; "
+                            + "head -n 200 ffuf_" + domain + "/ffuf.txt; "
+                            + "echo 'QCS_FILES: ffuf_" + domain + "/ffuf.json ffuf_" + domain + "/ffuf.txt';";
+                case "params":
+                    // Hidden parameters (v2.3.0), two steps, exact host only.
+                    // 1) ParamSpider FIRST (default): mines web archives
+                    //    (Wayback Machine) for old URLs with parameters —
+                    //    no traffic to the target at all. Its output is
+                    //    filtered to the exact host and to URLs that
+                    //    actually have a query string, then saved to
+                    //    params_<domain>/paramspider.txt. If ParamSpider
+                    //    is missing the run stops here with a clear
+                    //    install message — nothing else runs.
+                    // 2) Arjun (active, rate-limited): brute-forces hidden
+                    //    GET/POST/JSON parameter names on the main page
+                    //    (all three methods) plus up to 3 pages from the
+                    //    saved crawl (GET only, exact host, static files
+                    //    skipped). --ratelimit 5, 10s timeout, each run
+                    //    saved to params_<domain>/arjun_<n>_<METHOD>.json.
+                    //    A small Python step reads those JSON files back
+                    //    ({"url": {"method": ..., "params": [...]}}) and
+                    //    emits one QCS_PARAM|endpoint|METHOD|name line per
+                    //    hit — the same machine-readable pattern jsfind
+                    //    uses — saved to params_<domain>/arjun.txt. If
+                    //    Arjun is missing, ParamSpider's results still
+                    //    stand and the app says so plainly with the
+                    //    install command, instead of failing the whole run.
+                    return "mkdir -p params_" + domain + "; "
+                            + "PS=$(command -v paramspider); "
+                            + "if [ -z \"$PS\" ]; then "
+                            + "echo 'QCS_ERROR: Missing tool: ParamSpider. In Termux run: pkg install -y python git && git clone https://github.com/devanshbatham/ParamSpider && cd ParamSpider && pip install .'; exit 2; fi; "
+                            + "AJ=$(command -v arjun); "
+                            + "\"$PS\" -d " + domain + " -s > params_" + domain + "/paramspider-raw.txt 2>/dev/null || true; "
+                            + "grep -h -E '^https?://' params_" + domain + "/paramspider-raw.txt 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | grep '?' | sort -u > params_" + domain + "/paramspider.txt || true; "
+                            + "head -n 100 params_" + domain + "/paramspider.txt; "
+                            + "if [ -z \"$AJ\" ]; then echo 'QCS_NOTE: arjun not installed — ParamSpider results above are all there is for now. In Termux run: pkg install -y python && pip install arjun'; else "
+                            + ": > params_" + domain + "/endpoints.txt; "
+                            + "echo \"https://" + domain + "/\" >> params_" + domain + "/endpoints.txt; "
+                            + "grep -h -E '^https?://' crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | grep -v -E '\\.(js|css|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|mp4|pdf)(\\?|#|$)' | sort -u | head -n 3 >> params_" + domain + "/endpoints.txt; "
+                            + "n=0; "
+                            + "while read -r U; do n=$((n+1)); "
+                            + "if [ \"$n\" -eq 1 ]; then METHODS=\"GET POST JSON\"; else METHODS=\"GET\"; fi; "
+                            + "for M in $METHODS; do timeout 120 \"$AJ\" -u \"$U\" -m \"$M\" --ratelimit 5 -T 10 -oJ params_" + domain + "/arjun_${n}_${M}.json >/dev/null 2>&1 || true; done; "
+                            + "done < params_" + domain + "/endpoints.txt; "
+                            + "python3 - <<'PYEOF' > params_" + domain + "/arjun.txt 2>/dev/null || true\n"
+                            + "import json, glob\n"
+                            + "for f in sorted(glob.glob('params_" + domain + "/arjun_*.json')):\n"
+                            + "    try:\n"
+                            + "        d = json.load(open(f))\n"
+                            + "    except Exception:\n"
+                            + "        continue\n"
+                            + "    for u, v in d.items():\n"
+                            + "        if not isinstance(v, dict):\n"
+                            + "            continue\n"
+                            + "        for p in v.get('params', []):\n"
+                            + "            print('QCS_PARAM|%s|%s|%s' % (u, v.get('method', ''), p))\n"
+                            + "PYEOF\n"
+                            + "head -n 100 params_" + domain + "/arjun.txt; "
+                            + "fi; "
+                            + "echo 'QCS_FILES: params_" + domain + "/paramspider.txt params_" + domain + "/arjun.txt';";
                 case "update-templates":
                     // No host, no recon.sh: refresh nuclei's own template
                     // library only. If nuclei is missing, report it clearly

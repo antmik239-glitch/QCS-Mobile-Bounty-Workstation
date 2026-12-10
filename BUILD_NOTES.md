@@ -1,3 +1,78 @@
+## v2.3.0 — Batch 2 content + parameter discovery: ffuf, ParamSpider, Arjun (2026-12-10)
+
+- **Find hidden pages (ffuf):** new one-tap button in Recon (always there,
+  like Crawl site) and on Home after a Run check (like Check for
+  vulnerabilities). Fixed template in MainActivity.java: ffuf against the
+  exact approved host only (`https://<domain>/FUZZ`), rate-limited
+  (`-rate 10`, 10 threads), matching the statuses that mean "something is
+  there" (200, 204, 301, 302, 307, 308, 401, 403 — a 403 counts, the page
+  exists but wants a login first). The wordlist is built by the app itself:
+  ~100 common page/file names (admin, api/v2, backup, .env, login,
+  dashboard…) written to `~/QCS-Bounty/wordlists/common-paths.txt` in
+  Termux, no download needed, reused on later runs. Results are file-first
+  (`ffuf_<domain>/ffuf.json` + `ffuf_<domain>/ffuf.txt`) and read back into
+  the Results view as a new "Hidden pages" list with the status per page,
+  plain-English summary ("Found 3 hidden pages — pages that are not linked
+  anywhere but still answer."). If ffuf is missing, Termux reports
+  `QCS_ERROR: Missing tool: ffuf…` and the app says "Couldn't look for
+  hidden pages — ffuf isn't installed yet." with the Tools install block.
+  Install block verified against ffuf's own README:
+  `go install github.com/ffuf/ffuf/v2@latest`.
+- **Find hidden parameters (ParamSpider + Arjun):** new one-tap button,
+  same placement as ffuf. ParamSpider runs FIRST (default): it mines web
+  archives (Wayback Machine) for old URLs with parameters — no traffic to
+  the target at all — filtered to the exact host and to URLs that actually
+  have a query string, saved to `params_<domain>/paramspider.txt`. Then
+  Arjun (active, rate-limited `--ratelimit 5`, 10s timeout) brute-forces
+  hidden GET/POST/JSON parameter names on the main page (all three
+  methods) plus up to 3 pages from the saved crawl (GET only, exact host,
+  static files skipped), each run saved to
+  `params_<domain>/arjun_<n>_<METHOD>.json`; a small Python step reads
+  those JSON files back (`{"url": {"method": …, "params": […]}}`,
+  confirmed against Arjun's own exporter source) and emits one
+  `QCS_PARAM|endpoint|METHOD|name` line per hit, saved to
+  `params_<domain>/arjun.txt`. Results read back into the Results view as
+  a new "Hidden parameters" list, grouped per endpoint with the method
+  shown ("seen in web archives: q, lang" / "GET: admin, debug" /
+  "JSON: token"), plain-English summary ("Found 7 hidden parameters on 3
+  endpoints — ParamSpider found 4 from web archives; Arjun found 3 by
+  testing the site."). If ParamSpider is missing the run stops with a
+  clear install message; if Arjun is missing, ParamSpider's results still
+  stand and the app says so plainly with the install command. Install
+  blocks verified against the projects' own docs: ParamSpider
+  (`git clone https://github.com/devanshbatham/ParamSpider && cd
+  ParamSpider && pip install .`) and Arjun (`pip install arjun` — NOT x8,
+  which needs Rust/cargo and is heavier on a phone). Tools lists ffuf,
+  paramspider and arjun with their Termux paths.
+- Both wired into the Results view (summary line, Home latest-results
+  line, new `hidden` + `params` fields inside the existing `qcs:results`
+  key — older saved results gain the fields on load), run history
+  (counts + durations) and the timer/bar (ffuf ~1–2 min, params ~3–5 min:
+  ParamSpider ~1–2 min, Arjun ~2–3 min). Gate unchanged and fail-closed:
+  scope verified AND domain on Approved hosts, same confirm dialog showing
+  the exact command. No auto-exploit, no auto-submit, no WAF
+  bypass/proxy/TLS-spoofing. All other localStorage keys unchanged.
+- Verified in headless Chromium (CDP driver — plain `--dump-dom` prints
+  nothing in this sandbox, so the harness drives Chrome over CDP with
+  Node's built-in WebSocket; harness: /tmp/qcs-v23-verify/build-test.py,
+  driver: /tmp/qcs-v23-verify/cdp.js): 31/31 checks pass — JS clean (0
+  page errors), both buttons on Home + Recon with the Home ones hidden
+  until discover, gate blocks ffuf (scope unverified) and params (host
+  not approved) with nothing sent, ffuf result lists 3 hidden pages in
+  Results (403 counts) and dedupes repeats, missing-tool results give the
+  plain install messages, params result groups ParamSpider URLs + Arjun
+  params per endpoint (7 params, 3 endpoints), sibling-subdomain URLs
+  are dropped, Arjun-missing still shows ParamSpider results + the note,
+  history records both kinds with durations and counts, old saved results
+  gain the new fields, discover shows the Home buttons, httpx tech
+  parsing and nav still work, version footer is v2.3.0. One real bug
+  found by the harness and fixed: the Hidden parameters header showed the
+  endpoint count (3) instead of the parameter count (7). Screenshots:
+  interface/screenshots-v23-verify/ (shot-ffuf, shot-params, shot-tools23).
+  APK v2.3.0 (versionCode 17), apksigner verify passes (v2 + v3).
+  Phone-side Termux runs NOT yet tested — Ant must install ffuf,
+  ParamSpider and Arjun and tap the new buttons on his phone.
+
 ## v2.2.0 — Batch 1 quick wins: amass v5, subfinder -all + free API keys, httpx tech-detect (2026-12-10)
 
 - **Amass v4 → v5:** the Tools install block now installs v5

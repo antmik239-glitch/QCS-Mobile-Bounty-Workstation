@@ -147,9 +147,10 @@
   .target-line { margin-top:10px; font-size:13px; color:#333; }
   .target-line b { color:#111; }
   /* ---------- results view — everything found, easy to see ----------
-     Four plain lists, no boxes: Live subdomains, JavaScript files, API
-     routes, Flagged secrets. Each group taps open to show its items;
-     the summary line at the top says the counts in plain English. */
+     Six plain lists, no boxes: Live subdomains, JavaScript files, API
+     routes, Flagged secrets, Hidden pages, Hidden parameters. Each group
+     taps open to show its items; the summary line at the top says the
+     counts in plain English. */
   .res-group { margin-top:8px; }
   .res-head { cursor:pointer; font-size:15px; font-weight:700; padding:11px 0; border-bottom:1px solid rgba(0,0,0,.14); }
   .res-head::after { content:' ▸'; color:#999; font-weight:400; }
@@ -234,6 +235,8 @@
       <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
       <button class="bigbtn secondary" id="btnCrawl" onclick="oneTapCrawl()" hidden>Crawl site</button>
       <button class="bigbtn secondary" id="btnJsFind" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
+      <button class="bigbtn secondary" id="btnFfuf" onclick="oneTapFfuf()" hidden>Find hidden pages</button>
+      <button class="bigbtn secondary" id="btnParams" onclick="oneTapParams()" hidden>Find hidden parameters</button>
       <p class="plain-result" id="homeResult"></p>
       <p class="plain-result-sub" id="homeResultSub"></p>
       <p class="psub" id="homeResultsLine"></p>
@@ -260,12 +263,14 @@
       <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
       <button class="bigbtn secondary" id="btnCrawl2" onclick="oneTapCrawl()">Crawl site</button>
       <button class="bigbtn secondary" id="btnJsFind2" onclick="oneTapJsFind()" hidden>Check JavaScript for secrets</button>
+      <button class="bigbtn secondary" id="btnFfuf2" onclick="oneTapFfuf()">Find hidden pages</button>
+      <button class="bigbtn secondary" id="btnParams2" onclick="oneTapParams()">Find hidden parameters</button>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
-      <!-- Results — everything found, easy to see: four plain lists, no digging through the run log. -->
+      <!-- Results — everything found, easy to see: six plain lists, no digging through the run log. -->
       <div id="resultsView">
         <p class="plain-result" id="resultsSummary">No results yet.</p>
-        <p class="plain-result-sub" id="resultsSub">Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, and any possible secrets — so you can see it all at a glance.</p>
+        <p class="plain-result-sub" id="resultsSub">Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, any possible secrets, hidden pages, and hidden parameters — so you can see it all at a glance.</p>
         <p class="plain-result-sub" id="resultsTech" hidden></p>
         <div class="res-group" id="resGroupSub">
           <p class="res-head" onclick="toggleResGroup('resGroupSub')">Live subdomains (<span id="resCountSub">0</span>)</p>
@@ -282,6 +287,14 @@
         <div class="res-group" id="resGroupSecrets">
           <p class="res-head" onclick="toggleResGroup('resGroupSecrets')">Flagged secrets (<span id="resCountSecrets">0</span>)</p>
           <ul class="res-list" id="resListSecrets"><li class="res-empty">Nothing yet — tap Crawl site, then Check JavaScript for secrets.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupHidden">
+          <p class="res-head" onclick="toggleResGroup('resGroupHidden')">Hidden pages (<span id="resCountHidden">0</span>)</p>
+          <ul class="res-list" id="resListHidden"><li class="res-empty">Nothing yet — tap Find hidden pages.</li></ul>
+        </div>
+        <div class="res-group" id="resGroupParams">
+          <p class="res-head" onclick="toggleResGroup('resGroupParams')">Hidden parameters (<span id="resCountParams">0</span>)</p>
+          <ul class="res-list" id="resListParams"><li class="res-empty">Nothing yet — tap Find hidden parameters.</li></ul>
         </div>
       </div>
       <p class="run-timer" id="reconTimer" hidden></p>
@@ -410,6 +423,29 @@ command -v amass
 ls -l ~/go/bin/amass</pre>
       <span class="linklike" onclick="copyAmassInstall()">Copy install block</span>
       <p class="foot-note" id="amassInstallMsg"></p>
+      <p class="psub">Hidden pages — install ffuf in Termux first (paste this whole block into Termux). ffuf tries common page and file names (admin, api/v2, backup, .env, login, dashboard…) on the site to find pages that are not linked anywhere. It is rate-limited to 10 requests a second. The wordlist is built by the app itself — no download needed: the app writes its own list of common page names into Termux every time Find hidden pages runs.</p>
+      <pre class="mono" id="ffufInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
+mkdir -p ~/go/bin
+export PATH="$HOME/go/bin:$PATH"
+go install github.com/ffuf/ffuf/v2@latest
+command -v ffuf
+ls -l ~/go/bin/ffuf</pre>
+      <span class="linklike" onclick="copyFfufInstall()">Copy install block</span>
+      <p class="foot-note" id="ffufInstallMsg"></p>
+      <p class="psub">Hidden parameters, first step — install ParamSpider in Termux first (paste this whole block into Termux). ParamSpider mines web archives (the Wayback Machine) for old URLs with parameters — it never sends any traffic to the site itself, so it is the safe first step. The app runs it first, then Arjun.</p>
+      <pre class="mono" id="paramspiderInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y python git
+git clone https://github.com/devanshbatham/ParamSpider
+cd ParamSpider
+pip install .
+command -v paramspider</pre>
+      <span class="linklike" onclick="copyParamspiderInstall()">Copy install block</span>
+      <p class="foot-note" id="paramspiderInstallMsg"></p>
+      <p class="psub">Hidden parameters, second step — install Arjun in Termux first (paste this whole block into Termux). Arjun tests the site itself, trying hidden GET, POST and JSON parameter names — active, but rate-limited to 5 requests a second. The app runs it after ParamSpider, on the main page plus up to 3 pages from the crawl. If Arjun is not installed, Find hidden parameters still shows ParamSpider’s results and tells you Arjun is missing.</p>
+      <pre class="mono" id="arjunInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y python
+pip install arjun
+command -v arjun</pre>
+      <span class="linklike" onclick="copyArjunInstall()">Copy install block</span>
+      <p class="foot-note" id="arjunInstallMsg"></p>
       <p class="psub">More subdomains from subfinder — free API keys (one-time setup, no cost). Subfinder asks public sources for subdomains. Without any keys it checks about 60% of its sources — the free ones that answer without a login. With free keys it checks about 85–90%, because several good sources only answer when you are signed in. The keys go in a file in Termux, not in this app — the app never sees or stores any key. You only need the ones you want; even one or two help. Run check already uses <span class="mono">subfinder -all</span> (every source, slower but fuller) — the keys just unlock the sources that need them.</p>
       <p class="psub">Where to get each free key — sign up (free), copy the key, paste it into the file below:</p>
       <ul class="plain">
@@ -461,7 +497,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.2.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.3.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -497,20 +533,22 @@ let pendingRun = null; // kind + domain of the run whose result we are waiting f
 
 /* ---------- results view — everything found, easy to see ----------
    One object, its own localStorage key (qcs:results): live subdomains,
-   JavaScript files, API routes, flagged secrets. Every run adds to it
-   instead of replacing it, so results build up across runs; switching
-   to a different target clears it so you never see another host's
-   results. The raw run log stays underneath for reference only — the
-   results are what you read. */
-let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [] });
+   JavaScript files, API routes, flagged secrets, hidden pages, hidden
+   parameters. Every run adds to it instead of replacing it, so results
+   build up across runs; switching to a different target clears it so
+   you never see another host's results. The raw run log stays
+   underneath for reference only — the results are what you read. */
+let results = store.get('results', { domain: '', subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [] });
 let crawlDone = store.get('crawlDone', false);
 function saveResults(){ store.set('results', results); }
 function resetResultsFor(domain){
   if (results.domain !== domain) {
-    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [] };
+    results = { domain: domain, subdomains: [], js: [], api: [], secrets: [], tech: [], hidden: [], params: [] };
     saveResults();
   }
   if (!results.tech) { results.tech = []; saveResults(); } // v2.2.0: older saved results have no tech field
+  if (!results.hidden) { results.hidden = []; saveResults(); } // v2.3.0: older saved results have no hidden field
+  if (!results.params) { results.params = []; saveResults(); } // v2.3.0: older saved results have no params field
 }
 function mergeInto(list, items, max){
   items.forEach(it => { if (it && list.indexOf(it) === -1) list.push(it); });
@@ -542,18 +580,33 @@ const SECRET_EXPLAIN = {
   'token': 'A token written in the code. It may be a real login token, a test value, or a placeholder — check the file.'
 };
 function secretExplain(type){ return SECRET_EXPLAIN[type] || SECRET_EXPLAIN['secret']; }
+/* Hidden parameters, grouped by endpoint for display: each endpoint
+   lists its parameter names by method (archive = seen in an old URL
+   in web archives, GET/POST/JSON = Arjun found the site accepts it). */
+function groupParams(params){
+  const groups = [];
+  (params || []).forEach(p => {
+    let g = null;
+    for (let i = 0; i < groups.length; i++) { if (groups[i].endpoint === p.endpoint) { g = groups[i]; break; } }
+    if (!g) { g = { endpoint: p.endpoint, byMethod: {} }; groups.push(g); }
+    if (!g.byMethod[p.method]) g.byMethod[p.method] = [];
+    if (g.byMethod[p.method].indexOf(p.name) === -1) g.byMethod[p.method].push(p.name);
+  });
+  return groups;
+}
 function renderResults(){
   const s = $('resultsSummary'), sub = $('resultsSub');
   const nSub = results.subdomains.length, nJs = results.js.length, nApi = results.api.length, nSec = results.secrets.length;
-  const total = nSub + nJs + nApi + nSec;
+  const nHidden = (results.hidden || []).length, nParams = (results.params || []).length;
+  const total = nSub + nJs + nApi + nSec + nHidden + nParams;
   if (s) s.textContent = total === 0
     ? 'No results yet.'
-    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + '.';
+    : 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nJs + ' JavaScript file' + (nJs === 1 ? '' : 's') + ', ' + nApi + ' API route' + (nApi === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + ', ' + nHidden + ' hidden page' + (nHidden === 1 ? '' : 's') + ', ' + nParams + ' hidden parameter' + (nParams === 1 ? '' : 's') + '.';
   if (sub) sub.textContent = total === 0
-    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, and any possible secrets — so you can see it all at a glance.'
+    ? 'Tap Run check to find subdomains. Everything it finds lists here — live subdomains, JavaScript files, API routes, any possible secrets, hidden pages, and hidden parameters — so you can see it all at a glance.'
     : 'Tap a group below to open it. Secrets are leads only — a secret in code may be a test key, a placeholder, or a real key. Open the file in Termux and check before you call it anything. Never use a real secret to log in — report it instead.';
   const homeLine = $('homeResultsLine');
-  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nSec + ' possible secrets.';
+  if (homeLine) homeLine.textContent = total === 0 ? '' : 'Latest results: ' + nSub + ' live subdomains · ' + nJs + ' JavaScript files · ' + nApi + ' API routes · ' + nSec + ' possible secrets · ' + nHidden + ' hidden pages · ' + nParams + ' hidden parameters.';
   const homeLink = $('homeResultsLink'); if (homeLink) homeLink.hidden = total === 0;
   // v2.2.0: detected tech stack, in plain English — what the site runs on.
   const techEl = $('resultsTech');
@@ -580,6 +633,14 @@ function renderResults(){
     u => '<li class="mono" style="font-size:12px">' + esc(u) + '</li>');
   fill('resCountSecrets', 'resListSecrets', results.secrets, 'Nothing yet — tap Crawl site, then Check JavaScript for secrets.',
     (sec, i) => '<li><b><span class="res-sev">' + esc(sec.sev) + '</span> — ' + esc(sec.type.replace(/_/g, ' ')) + '</b><br><span class="mono" style="font-size:12px">' + esc(sec.loc) + '</span> <span style="color:#666">' + esc(sec.preview) + '</span><br><span class="res-detail">' + esc(secretExplain(sec.type)) + ' Check it by hand before you call it anything.</span><br><span class="linklike" style="margin-top:6px" onclick="saveSecretAsFinding(' + i + ')">Save as finding</span></li>');
+  fill('resCountHidden', 'resListHidden', results.hidden || [], 'Nothing yet — tap Find hidden pages.',
+    h => '<li><span class="mono" style="font-size:12px">' + esc(h.url) + '</span> — status ' + esc(h.status) + '<br><span class="res-detail">A page that is not linked anywhere but still answers. A 403 means it exists but wants a login first. Open it and check by hand before you call it anything.</span></li>');
+  fill('resCountParams', 'resListParams', groupParams(results.params || []), 'Nothing yet — tap Find hidden parameters.',
+    g => '<li><b><span class="mono" style="font-size:12px">' + esc(g.endpoint) + '</span></b>' + Object.keys(g.byMethod).map(m => '<br><span class="mono" style="font-size:12px">' + esc(m === 'archive' ? 'seen in web archives' : m) + ': ' + esc(g.byMethod[m].join(', ')) + '</span>').join('') + '<br><span class="res-detail">Parameters the site takes — or used to take. Try each one by hand with a harmless value before you call it anything.</span></li>');
+  // The parameters list is grouped by endpoint for display, so the
+  // count above is the number of endpoints — correct it to the number
+  // of parameters, like every other group shows its item count.
+  const rpc = $('resCountParams'); if (rpc) rpc.textContent = nParams;
 }
 function toggleResGroup(id){
   const el = $(id); if (el) el.classList.toggle('open');
@@ -610,6 +671,8 @@ const RUN_EXPECTED = {
   'scan': { sec: 90, label: 'about 1–2 minutes' },
   'crawl': { sec: 120, label: 'about 1–3 minutes' },
   'jsfind': { sec: 120, label: 'about 1–3 minutes' },
+  'ffuf': { sec: 90, label: 'about 1–2 minutes' },
+  'params': { sec: 240, label: 'about 3–5 minutes — ParamSpider checks web archives first, then Arjun tests the site itself' },
   'update-templates': { sec: 75, label: 'about 30 seconds to 2 minutes' }
 };
 let runTimer = null; // { kind, startedAt, expectedSec, expectedLabel, intervalId }
@@ -682,6 +745,8 @@ function termuxCmd(kind, domain){
   if (kind === 'nuclei') return 'nuclei -u https://' + domain + ' -silent -tags cve,exposure,misconfig -rate-limit 5';
   if (kind === 'crawl') return 'katana + gau crawl ' + domain + ' (depth 3, rate-limited, this host only)';
   if (kind === 'jsfind') return 'Search the JavaScript files from the crawl for API endpoints and secrets (this host only — reads files already saved in Termux, touches no other site)';
+  if (kind === 'ffuf') return 'ffuf -u https://' + domain + '/FUZZ -w ~/QCS-Bounty/wordlists/common-paths.txt -mc 200,204,301,302,307,308,401,403 -rate 10 (tries common hidden page names, rate-limited, this host only)';
+  if (kind === 'params') return 'ParamSpider (web archives only — no traffic to the site) + Arjun GET/POST/JSON --ratelimit 5 on ' + domain + ' (active, rate-limited, this host only)';
   if (kind === 'update-templates') return 'nuclei -update-templates  (updates the scanner checks — no target host, touches nothing on any site)';
   return kind + ' ' + domain;
 }
@@ -784,6 +849,35 @@ function oneTapJsFind(){
   setPlainResult('Checking JavaScript files for secrets…', 'Reading the files the crawl saved in Termux and searching inside them for API endpoints and secrets. This can take a minute. Results show here.');
   runInTermux('jsfind', domain, true);
 }
+/* ---------- hidden pages (ffuf) + hidden parameters (ParamSpider + Arjun) ----------
+   Same one-tap shape as Crawl: gate first, website-only message if
+   this is not the APK, then runInTermux. The Home buttons appear only
+   after a Run check (discoverDone), like Check for vulnerabilities;
+   the Recon buttons are always there, like Crawl site. */
+function showFfufBtn(show){
+  ['btnFfuf','btnFfuf2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function showParamsBtn(show){
+  ['btnParams','btnParams2'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function oneTapFfuf(){
+  const domain = currentDomain(); resetResultsFor(domain);
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Find hidden pages there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  setPlainResult('Looking for hidden pages on ' + domain + '…', 'Trying common page and file names (admin, api/v2, backup, .env…) on this host only, rate-limited. Usually takes about 1–2 minutes. Results show here.');
+  runInTermux('ffuf', domain, true);
+}
+function oneTapParams(){
+  const domain = currentDomain(); resetResultsFor(domain);
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then try again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Find hidden parameters there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  setPlainResult('Looking for hidden parameters on ' + domain + '…', 'ParamSpider checks web archives first (no traffic to the site), then Arjun tests the site itself for hidden GET, POST and JSON parameters, rate-limited. Usually takes about 3–5 minutes. Results show here.');
+  runInTermux('params', domain, true);
+}
 /* ---------- update scanner checks: nuclei -update-templates ----------
    No target host — it only refreshes nuclei's own template library, so
    it needs no scope gate and no approved host. It still runs only in
@@ -816,6 +910,21 @@ function copyAmassInstall(){
   const el = $('amassInstall');
   if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
   const m = $('amassInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
+function copyFfufInstall(){
+  const el = $('ffufInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('ffufInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
+function copyParamspiderInstall(){
+  const el = $('paramspiderInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('paramspiderInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
+}
+function copyArjunInstall(){
+  const el = $('arjunInstall');
+  if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).catch(()=>{});
+  const m = $('arjunInstallMsg'); if (m) m.textContent = 'Copied. Paste it into Termux.';
 }
 function copySubfinderKeys(){
   const el = $('subfinderKeys');
@@ -899,6 +1008,81 @@ function interpretResult(res){
     if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.' + techNote); return; }
     if (hits.length) { setPlainResult('Found ' + hits.length + ' possible issue' + (hits.length > 1 ? 's' : '') + ' — check each one by hand.', hits.slice(0, 3).join('\n') + techNote); return; }
     setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.' + techNote);
+    return;
+  }
+  // ffuf — hidden pages. Termux returns the plain match lines in
+  // silent mode: "admin [Status: 200, Size: ..., ...]". Only lines
+  // that match that shape count, and only URLs on the exact run host
+  // — a match line can never carry another host in, because the path
+  // is built from the run domain here, not trusted from the output.
+  // A 403 still counts: the page exists, it just wants a login first.
+  if (label.indexOf('ffuf') === 0) {
+    if (res.exitCode === -1) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    if (/QCS_ERROR|Missing tool/i.test(out)) { setPlainResult('Couldn’t look for hidden pages — ffuf isn’t installed yet.', 'Install ffuf in Termux first (see Tools), then tap Find hidden pages again. Nothing ran.'); return; }
+    const domain = runDomainFor(res);
+    const seen = {};
+    const found = [];
+    out.split('\n').map(l => l.trim()).forEach(l => {
+      const m = l.match(/^(\S+)\s+\[Status:\s*(\d{3})/);
+      if (!m) return;
+      const path = m[1];
+      const url = /^https?:\/\//i.test(path) ? path : 'https://' + domain + '/' + path.replace(/^\//, '');
+      if (!isExactHostUrl(url, domain) || seen[url]) return;
+      seen[url] = true;
+      found.push({ url: url, status: m[2] });
+    });
+    const fresh = found.filter(h => !(results.hidden || []).some(e => e.url === h.url));
+    results.hidden = (results.hidden || []).concat(fresh).slice(0, 100);
+    saveResults(); renderResults();
+    if (found.length) {
+      setPlainResult('Found ' + found.length + ' hidden page' + (found.length > 1 ? 's' : '') + ' — pages that are not linked anywhere but still answer.', 'Leads only — open each one and check it by hand before you call it anything. A 403 means the page exists but wants a login first. Full lists saved in Termux under ffuf_' + domain + '/.');
+      const g = $('resGroupHidden'); if (g) g.classList.add('open');
+    } else {
+      setPlainResult('No hidden pages found.', 'Tried the common page and file names and nothing answered. That does not mean there is nothing there — the list only covers common names. Full run saved in Termux under ffuf_' + domain + '/.');
+    }
+    return;
+  }
+  // params — hidden parameters, two sources in one run.
+  // ParamSpider URLs: plain https lines with a query string, exact
+  // host only, grouped by endpoint with the parameter names pulled
+  // out of the query string (method "archive" — seen in an old URL in
+  // web archives, no traffic to the site). Arjun hits: the template
+  // emits QCS_PARAM|endpoint|METHOD|name lines (same pattern as
+  // jsfind's QCS_SECRET lines), one per parameter the site accepted.
+  // If Arjun is missing, ParamSpider's results still stand and the
+  // app says so plainly with the install command, instead of failing
+  // the whole run.
+  if (label.indexOf('params') === 0) {
+    if (res.exitCode === -1) { setPlainResult('Run didn’t finish.', 'Termux didn’t send a result back. Open Termux and check it there.'); return; }
+    if (/QCS_ERROR|Missing tool/i.test(out)) { setPlainResult('Couldn’t look for hidden parameters — ParamSpider isn’t installed yet.', 'Install ParamSpider in Termux first (see Tools), then tap Find hidden parameters again. Nothing ran.'); return; }
+    const domain = runDomainFor(res);
+    const lines = out.split('\n').map(l => l.trim()).filter(l => l);
+    const all = [];
+    lines.filter(l => /^https?:\/\//i.test(l) && l.indexOf('?') !== -1 && isExactHostUrl(l, domain)).forEach(u => {
+      const endpoint = u.split('?')[0];
+      const names = [...new Set(u.split('?')[1].split('&').map(p => p.split('=')[0]).filter(n => n))];
+      names.forEach(n => all.push({ endpoint: endpoint, method: 'archive', name: n }));
+    });
+    lines.filter(l => l.indexOf('QCS_PARAM|') === 0).forEach(l => {
+      const p = l.split('|');
+      const endpoint = p[1] || '', method = p[2] || 'GET', name = p[3] || '';
+      if (!name) return;
+      if (/^https?:\/\//i.test(endpoint) && !isExactHostUrl(endpoint, domain)) return;
+      all.push({ endpoint: endpoint, method: method, name: name });
+    });
+    const nSpider = all.filter(p => p.method === 'archive').length;
+    const nArjun = all.filter(p => p.method !== 'archive').length;
+    const fresh = all.filter(p => !(results.params || []).some(e => e.endpoint === p.endpoint && e.method === p.method && e.name === p.name));
+    results.params = (results.params || []).concat(fresh).slice(0, 200);
+    saveResults(); renderResults();
+    const endpoints = [...new Set(all.map(p => p.endpoint))].length;
+    const arjunMissing = /QCS_NOTE: arjun not installed/i.test(out);
+    if (all.length) {
+      setPlainResult('Found ' + all.length + ' hidden parameter' + (all.length > 1 ? 's' : '') + ' on ' + endpoints + ' endpoint' + (endpoints > 1 ? 's' : '') + ' — check each one by hand.', 'ParamSpider found ' + nSpider + ' from web archives (no traffic to the site); Arjun found ' + nArjun + ' by testing the site. A parameter the site accepts is only a lead — try it with a harmless value before you call it anything. Full lists saved in Termux under params_' + domain + '/.' + (arjunMissing ? ' Arjun isn’t installed yet — install it from Tools for the active check.' : ''));
+      const g = $('resGroupParams'); if (g) g.classList.add('open');
+    } else {
+      setPlainResult('No hidden parameters found.', 'ParamSpider found nothing in the web archives' + (arjunMissing ? ', and Arjun isn’t installed yet — install it from Tools for the active check.' : ' and Arjun found nothing by testing the site') + '. That does not mean there is nothing there. Full run saved in Termux under params_' + domain + '/.');
+    }
     return;
   }
   // jsfind is exempt here: its own branch below tells "Run Crawl site
@@ -1002,7 +1186,7 @@ function interpretResult(res){
   if (n > 0) {
     mergeInto(results.subdomains, hosts, 200); saveResults(); renderResults();
     setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with subfinder (all sources) + amass + wordlist, then dnsx kept only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site. Full lists saved in Termux under recon_' + domain + '/.');
-    discoverDone = true; store.set('discoverDone', true); showScanBtn(true); showCrawlBtn(true);
+    discoverDone = true; store.set('discoverDone', true); showScanBtn(true); showCrawlBtn(true); showFfufBtn(true); showParamsBtn(true);
   } else {
     setPlainResult('Nothing found yet.', 'The site may be blocking the check, or there is nothing to find. Try again later or check the site by hand.');
   }
@@ -1161,7 +1345,7 @@ const RUN_HISTORY_KEY = 'runHistory';
 const RUN_HISTORY_MAX = 20;
 function getRunHistory(){ return store.get(RUN_HISTORY_KEY, []); }
 function runKindLabel(kind){
-  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', 'update-templates':'Update scanner checks' }[kind] || kind;
+  return { discover:'Run check', scan:'Check for vulnerabilities', crawl:'Crawl site', jsfind:'Check JavaScript for secrets', ffuf:'Find hidden pages', params:'Find hidden parameters', 'update-templates':'Update scanner checks' }[kind] || kind;
 }
 function countResult(res, domain){
   const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
@@ -1178,6 +1362,18 @@ function countResult(res, domain){
   if (label.indexOf('scan') === 0) {
     const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
     return hits.length ? { 'possible issues': hits.length } : {};
+  }
+  if (label.indexOf('ffuf') === 0) {
+    const n = out.split('\n').filter(l => /^\S+\s+\[Status:\s*\d{3}/.test(l.trim())).length;
+    return n ? { 'hidden pages': n } : {};
+  }
+  if (label.indexOf('params') === 0) {
+    const c = {};
+    const spider = out.split('\n').filter(l => /^https?:\/\//i.test(l.trim()) && l.indexOf('?') !== -1).length;
+    const arjun = out.split('\n').filter(l => l.indexOf('QCS_PARAM|') === 0).length;
+    if (spider) c['parameter URLs (archives)'] = spider;
+    if (arjun) c['hidden parameters (Arjun)'] = arjun;
+    return c;
   }
   if (label.indexOf('crawl') === 0) {
     // v2.1.1 Bug 1: history counts use the same exact-host rule as
@@ -1536,7 +1732,10 @@ $('toolList').innerHTML = [
   ['anew','/data/data/com.termux/files/home/go/bin/anew'],
   ['katana','/data/data/com.termux/files/home/go/bin/katana'],
   ['gau','/data/data/com.termux/files/home/go/bin/gau'],
-  ['amass','/data/data/com.termux/files/home/go/bin/amass']
+  ['amass','/data/data/com.termux/files/home/go/bin/amass'],
+  ['ffuf','/data/data/com.termux/files/home/go/bin/ffuf'],
+  ['paramspider','/data/data/com.termux/files/usr/bin/paramspider'],
+  ['arjun','/data/data/com.termux/files/usr/bin/arjun']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
@@ -1544,7 +1743,7 @@ const _savedDraft = store.get('reportDraft', '');
 if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();
 recoverLastResult(); // Batch 2: show a finished run's saved result if the app was killed mid-run
-syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
+syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); showFfufBtn(true); showParamsBtn(true); }
 if (crawlDone) showJsFindBtn(true);
 const tab = new URLSearchParams(location.search).get('tab');
 if (tab && $('view-'+tab)) go(tab);
