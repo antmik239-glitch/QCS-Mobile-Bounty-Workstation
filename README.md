@@ -6,7 +6,7 @@ network scanning, nothing is submitted anywhere. Notes, targets, findings and
 report drafts save on the phone (localStorage).
 
 - Package: `com.qcs.bountyworkstation`
-- Version: 2.1.1 (versionCode 14)
+- Version: 2.1.2 (versionCode 15)
 - minSdk 24 (Android 7.0+), targetSdk / compileSdk 34 (Android 14)
 
 ## The landing design (approved)
@@ -42,7 +42,7 @@ verified-scope-only).
 ## Install the APK
 
 Get the APK from the latest download link sent with the release
-(currently `QCS-Workstation-v2.1.1.apk`) — there is no GitHub Releases
+(currently `QCS-Workstation-v2.1.2.apk`) — there is no GitHub Releases
 page for this repo, so the APK is shared as a download link, not a
 release — or build it below.
 

@@ -1,3 +1,31 @@
+## v2.1.2 — collapsible translucent nav bar (2026-12-10)
+
+- The oval category bar is now a collapsible menu. One tap on the
+  handle (chevron at the left of the bar) collapses it to a compact
+  pill showing just the handle + the current tab name (e.g. "Home",
+  "Recon"); one tap expands it back to the full six-tab bar. The
+  collapsed/expanded state persists in a new localStorage key
+  (`qcs:navCollapsed`); all existing keys are unchanged.
+- More immersively authentic: frosted-glass look — background
+  rgba(255,255,255,.72) with backdrop blur 26px + saturate, deeper
+  soft shadow, subtle top highlight. No new colors, no new art, all
+  text stays black.
+- Still movable: the existing drag-to-move behaviour (touch/mouse)
+  works in both collapsed and expanded states, and the position still
+  persists in `qcs:navPos`.
+- A little transparent on purpose: at .72 white + blur, content
+  underneath shows faintly through the bar, so you can tell it is
+  overlapping text. When collapsed it takes up minimal space; content
+  bottom padding still clears the expanded bar.
+- Verified in headless Chromium with a stubbed Termux bridge: 23/23
+  checks pass — JS clean (only sandbox Google Fonts/ favicon noise),
+  collapse/expand works, state persists after reload, drag still
+  moves the bar and persists its position, tabs still switch and the
+  current-tab label updates, translucency confirmed by computed style
+  (rgba .72 + blur 26px). APK v2.1.2 (versionCode 15), apksigner
+  verify passes (v2 + v3). Phone-side nav NOT verified — Ant must
+  try it on his phone.
+
 # QCS Mobile Bounty Workstation — APK Build Notes
 
 ## v2.1.1 — four headless-verification bug fixes (2026-12-10)

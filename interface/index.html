@@ -161,11 +161,14 @@
   .res-empty { color:#666; }
   .res-detail { color:#555; font-size:13px; line-height:1.55; margin-top:4px; }
 
-  /* ---------- bottom category bar — movable oval, floating 3D, the only bar ---------- */
+  /* ---------- bottom category bar — movable oval, floating 3D, the only bar ----------
+     v2.1.2: frosted-glass, a little transparent on purpose — content
+     underneath shows faintly through it, so you can tell the bar is
+     overlapping text. Collapsible via the handle button (see below). */
   nav {
     position:fixed; left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom)); z-index:10;
-    display:flex; background:rgba(255,255,255,.78);
-    -webkit-backdrop-filter:blur(22px) saturate(1.5); backdrop-filter:blur(22px) saturate(1.5);
+    display:flex; background:rgba(255,255,255,.72);
+    -webkit-backdrop-filter:blur(26px) saturate(1.6); backdrop-filter:blur(26px) saturate(1.6);
     border:1px solid rgba(255,255,255,.85);
     border-radius:999px;
     /* Frosted-glass depth: contact shadow + lift + long ambient falloff,
@@ -178,7 +181,25 @@
       inset 0 -1px 0 rgba(0,0,0,.05);
     padding:10px 6px 12px;
     cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+    transition:padding .25s ease, box-shadow .25s ease;
   }
+  /* Collapsed: a compact pill — just the handle + current tab name.
+     The tab buttons hide; the bar shrinks to its content (JS sets
+     right:auto + width:max-content so it no longer stretches full width). */
+  nav.collapsed { padding:8px 12px 10px; }
+  nav.collapsed::before { display:none; }
+  nav.collapsed button[data-tab] { display:none; }
+  #navToggle {
+    display:none; flex:0 0 auto; align-items:center; gap:6px;
+    font-size:12px; font-weight:700; color:#111; padding:2px 4px;
+  }
+  #navToggle svg { width:16px; height:16px; stroke:#111; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; transition:transform .25s ease; }
+  nav.collapsed #navToggle { display:flex; }
+  nav.collapsed #navToggle svg { transform:rotate(180deg); }
+  /* The handle is always visible at the left of the expanded bar too,
+     so collapsing is one tap from anywhere on the bar. */
+  nav:not(.collapsed) #navToggle { display:flex; }
+  nav:not(.collapsed) #navToggle span { display:none; }
   nav.dragging { cursor:grabbing; box-shadow:0 4px 10px rgba(0,0,0,.14), 0 18px 36px rgba(0,0,0,.28), 0 36px 72px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(0,0,0,.05); }
   nav::before {
     content:''; position:absolute; top:5px; left:50%; transform:translateX(-50%);
@@ -411,12 +432,13 @@ ls -l ~/go/bin/amass</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.1.1<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.1.2<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
 
 <nav id="nav">
+  <button id="navToggle" type="button" aria-label="Collapse menu" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span id="navCurrentLabel">Home</span></button>
   <button data-tab="recon" onclick="go('recon')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Recon</button>
   <button data-tab="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Targets</button>
   <button data-tab="findings" onclick="go('findings')"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4.5" ry="5.5"/><circle cx="12" cy="7.5" r="2.4"/><path d="M7.5 11L4 9M7.5 14H3.5M7.5 17l-3.5 2M16.5 11l3.5-2M16.5 14h3.5M16.5 17l3.5 2M12 5.2V3"/></svg>Findings</button>
@@ -1176,10 +1198,44 @@ function clearRunHistory(){
   nav.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); } }, true);
 })();
 
+/* ---------- collapsible nav menu (v2.1.2, state persists) ----------
+   One tap on the handle collapses the oval bar to a compact pill
+   (handle + current tab name); one tap expands it back. The bar stays
+   draggable in both states and its position still persists in
+   qcs:navPos. Collapsed/expanded state persists in qcs:navCollapsed. */
+let navCollapsed = store.get('navCollapsed', false);
+const NAV_LABELS = { home:'Home', recon:'Recon', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings' };
+function applyNavCollapsed(collapsed){
+  navCollapsed = collapsed;
+  const navEl = $('nav'), tog = $('navToggle');
+  navEl.classList.toggle('collapsed', collapsed);
+  tog.setAttribute('aria-expanded', String(!collapsed));
+  tog.setAttribute('aria-label', collapsed ? 'Expand menu' : 'Collapse menu');
+  if (collapsed) {
+    // shrink to content: stop stretching full width
+    navEl.style.right = 'auto';
+    navEl.style.width = 'max-content';
+    navEl.style.maxWidth = 'calc(100vw - 24px)';
+  } else {
+    navEl.style.width = ''; navEl.style.maxWidth = '';
+    const savedPos = store.get('navPos', null);
+    if (savedPos) { navEl.style.right = 'auto'; }
+    else { navEl.style.left = '12px'; navEl.style.right = '12px'; navEl.style.top = ''; }
+  }
+  store.set('navCollapsed', collapsed);
+}
+$('navToggle').addEventListener('click', e => {
+  e.stopPropagation();
+  applyNavCollapsed(!navCollapsed);
+});
+applyNavCollapsed(navCollapsed);
+
 function go(tab){
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   $('view-' + tab).classList.add('active');
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const lbl = $('navCurrentLabel');
+  if (lbl) lbl.textContent = NAV_LABELS[tab] || tab;
   window.scrollTo(0,0);
 }
 function renderNotes(){
