@@ -411,7 +411,7 @@ ls -l ~/go/bin/amass</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.0.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.1.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -824,7 +824,13 @@ function interpretResult(res){
   // discover — stdout is live, deduped hosts (recon.sh finds them,
   // dnsx keeps only hosts that actually resolve, anew removes duplicates).
   // Count the host lines; only fall back to a "Found N" summary line.
-  const domain = currentDomain();
+  // Batch 3 fix (discover domain): filter against the domain THIS run
+  // pendingRun.domain (set when the run was sent) or, for a recovered
+  // run, the domain in the result label — NOT the live domain box.
+  // The box may have been changed to another host while the run was in
+  // flight, which used to drop these results or file them under the
+  // wrong host.
+  const domain = ((pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
   const hosts = [...new Set(out.split('\n').map(l => l.trim()).filter(l => l && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(l) && l.toLowerCase().endsWith(domain)))];
   let n = hosts.length;
   if (n === 0) {
@@ -918,6 +924,71 @@ function restoreLastResult(){
     const el = $('runLog'); if (el) el.textContent = '[last run: ' + (lastTermux.label || '') + '] exit ' + lastTermux.exitCode + '\n' + lastTermux.stdout + '\n';
   }
 }
+
+/* ---------- Batch 2: recover a finished run after the app restarts ----------
+   If Android kills the app mid-run, the Termux result still comes back:
+   MainActivity saves every result to SharedPreferences (QCS.getLastResult)
+   before it tries to hand it to this page — but if the page had not
+   loaded yet when the result arrived, the live handoff is silently
+   dropped and the result would vanish. So on load, and every time the
+   app comes back to the foreground, ask the bridge for the last saved
+   result and show it through the normal live path (__qcsTermuxResult),
+   so it lands in the Results view, the run log and run history exactly
+   like a result that arrived while the app was open.
+   Safe by construction:
+   - Only a real finished result is shown (parseable, has a label/kind,
+     and carries stdout, stderr, an exit code or an error message).
+   - A result already shown is never shown twice: it is compared
+     (execution id + label + kind + exit code + full output) against the
+     last result this page already displayed. A match means the live
+     path already handled it — including its run-history entry — so it
+     is skipped, and a recovered result is recorded in history exactly
+     once, the first time it is shown.
+   - Nothing is re-run: this only reads the saved result, it never
+     calls QCS.termuxRun.
+   - While a run is in flight (pendingRun set) recovery is skipped —
+     that run's result comes back through the live path, and a stale
+     saved result must not clobber the timer or the run in progress. */
+function resultFingerprint(res){
+  return JSON.stringify({ e: res.executionId, l: res.label, k: res.kind, x: res.exitCode, o: res.stdout || '', s: res.stderr || '', m: res.errmsg || '' });
+}
+function isFinishedResult(res){
+  if (!res || typeof res !== 'object') return false;
+  if (!res.label && !res.kind) return false;
+  return !!(res.stdout || res.stderr || typeof res.exitCode === 'number' || res.errmsg);
+}
+function domainFromLabel(res){
+  const label = (res.label || '').trim();
+  const parts = label.split(/\s+/);
+  if (parts.length < 2) return '';
+  const d = parts.slice(1).join(' ').trim().toLowerCase();
+  return /^[a-z0-9]([a-z0-9.-]{0,253}[a-z0-9])?$/.test(d) ? d : '';
+}
+function recoverLastResult(){
+  if (!IN_APP) return false;
+  if (pendingRun) return false; // a run is in flight — its result comes back live
+  if (!window.QCS || typeof QCS.getLastResult !== 'function') return false;
+  let raw;
+  try { raw = QCS.getLastResult(); } catch(e){ return false; }
+  if (!raw) return false;
+  let res;
+  try { res = JSON.parse(raw); } catch(e){ return false; }
+  if (!isFinishedResult(res)) return false;
+  if (lastTermux && resultFingerprint(res) === resultFingerprint(lastTermux)) return false; // already shown
+  // The result belongs to the domain in its label; point the page at that
+  // host first so the result is matched and shown for the right target.
+  const d = domainFromLabel(res);
+  if (d && d !== currentDomain()) { const el = $('reconDomain'); if (el) el.value = d; syncHomeTarget(); }
+  pendingRun = { kind: res.kind || (res.label || 'run').split(' ')[0], domain: d || '' };
+  logTermux('note', '', 'Recovered this result from the last saved Termux result — the app restarted before it was shown.');
+  window.__qcsTermuxResult(res);
+  pendingRun = null; // __qcsTermuxResult clears it on success; a failed delivery must not leave a run "in flight" forever
+  return true;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') recoverLastResult();
+});
+window.addEventListener('pageshow', () => { recoverLastResult(); });
 
 /* ---------- run history (Batch 4) ----------
    Past runs only — type, domain, time, plain-English summary, key
@@ -1253,6 +1324,7 @@ $('toolList').innerHTML = [
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();
+recoverLastResult(); // Batch 2: show a finished run's saved result if the app was killed mid-run
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
 if (crawlDone) showJsFindBtn(true);
 const tab = new URLSearchParams(location.search).get('tab');

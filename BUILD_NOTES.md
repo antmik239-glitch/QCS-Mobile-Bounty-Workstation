@@ -1,5 +1,37 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v2.1.0 — crawl scope fix + result recovery + discover domain fix (2026-12-09)
+
+- **Batch 1 — crawl stays on the exact host:** katana template now has
+  `-fs fqdn` (pins it to the exact FQDN, no sibling subdomains), and the
+  gau and jsfind templates filter URLs with an exact-host regex
+  (`://<domain>([/?#:]|$)`). Verified in MainActivity.java.
+- **Batch 2 — results survive an app kill:** `recoverLastResult()` in
+  index.html calls `QCS.getLastResult()` on load, `visibilitychange` and
+  `pageshow`, replays the saved result through `__qcsTermuxResult`,
+  deduped by fingerprint so it is never shown twice, skipped while a run
+  is in flight. Headless test with stubbed bridge: saved discover result
+  recovered, 3 live subdomains shown, history recorded exactly once.
+- **Batch 3 — discover uses the run's domain:** `interpretResult()`
+  discover branch now filters against `pendingRun.domain ||
+  domainFromLabel(res) || currentDomain()`, so changing the domain box
+  mid-run no longer drops or mis-files results. Headless test: box
+  changed to other.com mid-run, all 3 www.hyatt.com hosts still counted.
+- Headless Chromium/jsdom checks (stubbed Termux bridge): 19/19 code
+  checks pass — JS clean (0 page errors; the only console noise was the
+  Google Fonts stylesheet blocked by the sandbox proxy and a favicon
+  404, both unrelated to app JS), timer + progress bar run and stop,
+  Results view counts correct, crawl branch still finds JS/API.
+  Screenshots: interface/screenshots-v21/ (01-home, 02-recovered-results,
+  03-results-view).
+- All three index.html copies byte-identical (md5
+  c3a02549f0b296ea11234ec27da7cf97): interface/, android assets, repo root.
+  APK v2.1.0 (versionCode 13), apksigner verify passes (v2 + v3), assets
+  index.html inside the APK byte-identical to interface/. Keystore
+  untouched (md5 5838dea893db967543abd5420e421af2). GitHub main head
+  4f544122b91949cb64494fc913cb663a7e091a85, remote blob SHAs match local.
+  Phone-side crawl/scope/recovery NOT yet tested — needs Ant on the phone.
+
 ## v2.0.0 — full recon upgrade (2026-12-09)
 
 - **More subdomains in Run check:** three sources, merged on disk —

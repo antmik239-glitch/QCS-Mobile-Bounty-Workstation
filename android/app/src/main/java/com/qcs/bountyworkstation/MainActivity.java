@@ -569,9 +569,13 @@ public class MainActivity extends Activity {
                             + "-severity low,medium,high,critical -rate-limit 5";
                 case "crawl":
                     // Crawl this host only: katana follows links + JS on the
-                    // exact approved hostname (depth 3, rate-limited), gau
-                    // adds known URLs for the same host. No other domains.
-                    // Output is capped (head -n 200 each) so the 100KB
+                    // exact approved hostname (depth 3, rate-limited,
+                    // -fs fqdn pins katana to that exact FQDN so it cannot
+                    // follow links to sibling subdomains), gau adds known
+                    // URLs for the same host, filtered to the exact host
+                    // (://<domain>/ — a plain substring match would also
+                    // admit sibling subdomains such as en.<domain>).
+                    // No other domains. Output is capped (head -n 200 each)
                     // Termux result limit is not blown; full lists stay in
                     // Termux under crawl_<domain>/.
                     return "mkdir -p crawl_" + domain + "; "
@@ -580,9 +584,9 @@ public class MainActivity extends Activity {
                             + "if [ ! -x \"$KA\" ] && [ ! -x \"$GA\" ]; then "
                             + "echo 'QCS_ERROR: Missing tool: katana and gau. In Termux run: go install github.com/projectdiscovery/katana/cmd/katana@latest && go install github.com/lc/gau/v2/cmd/gau@latest'; exit 2; fi; "
                             + "if [ -x \"$KA\" ]; then \"$KA\" -u https://" + domain
-                            + " -d 3 -jc -rl 5 -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
+                            + " -fs fqdn -d 3 -jc -rl 5 -silent 2>/dev/null | tee crawl_" + domain + "/katana.txt | head -n 200; fi; "
                             + "if [ -x \"$GA\" ]; then \"$GA\" " + domain
-                            + " 2>/dev/null | grep -F " + domain + " | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
+                            + " 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | tee crawl_" + domain + "/gau.txt | head -n 200; fi; "
                             + "echo 'QCS_FILES: crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt';";
                 case "jsfind":
                     // Deep JavaScript check (v2.0.0): reads the JavaScript
@@ -590,6 +594,11 @@ public class MainActivity extends Activity {
                     // searches INSIDE them — file-first, never from a pipe.
                     // 1) Take the .js URLs from the saved crawl files
                     //    (crawl_<domain>/katana.txt + gau.txt) -> js-urls.txt.
+                    //    Only URLs on the exact approved host are kept
+                    //    (://<domain>/ — sibling subdomains such as
+                    //    en.<domain> are dropped even if a stale crawl file
+                    //    still lists them), so jsfind never downloads
+                    //    JavaScript from any other host.
                     // 2) Download up to 20 of them into crawl_<domain>/js/
                     //    (curl, 15s each) and record url -> file in
                     //    js-files.txt.
@@ -613,7 +622,7 @@ public class MainActivity extends Activity {
                             + "if [ ! -s crawl_" + domain + "/katana.txt ] && [ ! -s crawl_" + domain + "/gau.txt ]; then "
                             + "echo 'QCS_ERROR: No crawl results yet — tap Crawl site first, then check JavaScript.'; exit 2; fi; "
                             + "mkdir -p crawl_" + domain + "/js; "
-                            + "grep -h -i -E '\\.js([?#]|$)' crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt 2>/dev/null | sort -u | head -n 20 > crawl_" + domain + "/js-urls.txt; "
+                            + "grep -h -i -E '\\.js([?#]|$)' crawl_" + domain + "/katana.txt crawl_" + domain + "/gau.txt 2>/dev/null | grep -E \"://" + domain + "([/?#:]|$)\" | sort -u | head -n 20 > crawl_" + domain + "/js-urls.txt; "
                             + "if [ ! -s crawl_" + domain + "/js-urls.txt ]; then "
                             + "echo 'QCS_ERROR: No JavaScript files in the crawl results — nothing to check.'; exit 2; fi; "
                             + "i=0; : > crawl_" + domain + "/js-files.txt; "
