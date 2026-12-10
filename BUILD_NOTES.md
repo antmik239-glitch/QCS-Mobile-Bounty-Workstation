@@ -1,5 +1,61 @@
 # QCS Mobile Bounty Workstation — APK Build Notes
 
+## v2.1.1 — four headless-verification bug fixes (2026-12-10)
+
+- **Bug 3 (MEDIUM-LOW) — report draft never saved:** `reportDraft` was
+  only ever assigned via `.value`, so a reload lost the draft. Fixed:
+  the draft saves to localStorage (`qcs:reportDraft`) on every change —
+  typed (input listener) and filled from a finding (`useFindingInReport`
+  / `fillReport` both save) — and is restored on load. Nothing is
+  submitted; the draft only lives on the phone.
+- **Bug 1 (LOW) — crawl Results admitted sibling/lookalike URLs:** the
+  crawl branch in `interpretResult()` filtered only by `^https?://`.
+  Fixed: crawl URLs are filtered to the exact run domain at the page
+  layer too (`isExactHostUrl`, same exact-host rule as the shell
+  templates; run domain from `pendingRun.domain || domainFromLabel ||
+  currentDomain()`), and run-history crawl counts use the same rule, so
+  history never counts other hosts. A mixed crawl (3 exact-host + 3
+  sibling/lookalike URLs) now reports "Crawled 3 pages" and lists only
+  the exact-host JS/API, with a plain note that the other addresses
+  were left out.
+- **Bug 2 (LOW) — jsfind `QCS_API` lines not host-filtered:** a
+  third-party URL mentioned inside the target's JS landed in the
+  target's API-routes list as if it were the target's own. Fixed by
+  labelling, not deleting: absolute URLs on another host stay in the
+  list with "— called by the site, but hosted elsewhere (third-party)";
+  plain paths (`/api/…`) and exact-host URLs are unchanged.
+- **Bug 4 (LOW) — mouse clicks on nav-bar buttons didn't switch tabs:**
+  the draggable nav called `setPointerCapture` on pointerdown, which
+  retargeted the following click to `<nav>` (touch taps still worked).
+  Fixed: the pointer is captured only on pointermove past the 6px drag
+  threshold, so a plain mouse click reaches the button while dragging
+  still moves the bar (position still saves and persists).
+- Gate, timer/bar, Termux bridge, shell templates and all other
+  localStorage keys untouched. `build.gradle.kts` untouched — unused by
+  the manual build path (Gradle daemon handshake fails in this
+  sandbox); the working build is `android/build-manual.sh`.
+- Verified in headless Chromium with a stubbed Termux bridge:
+  part 1 36/36, part 2 53/53 (89/89 total, 0 page errors; the only
+  console noise is the sandbox proxy blocking the Google Fonts fetch
+  and a favicon 404, both unrelated to app JS). All four repros pass:
+  crawl keeps only exact-host URLs, third-party API lines are
+  labelled, "Use in report" + typed drafts survive reload, mouse
+  click / touch tap / locator click all switch tabs, and a mouse drag
+  still moves the nav without switching tabs. No regressions in
+  discover/scan/crawl/jsfind/gate/history/timer/Results/recovery.
+  Screenshots: interface/screenshots-v211-verify/ (01-home,
+  02-timer-running, 03-recon-after-discover, 04-scan-result,
+  05-crawl-results, 06-jsfind-results, 07-recovered-results).
+  Harnesses: /tmp/qcs-v211-verify/test-part1.js, test-part2.js,
+  probe-nav.js, probe-drag.js.
+- All three index.html copies byte-identical (md5
+  6ec81643ed29477ab3cbe8c2def336ef): interface/, android assets, repo root.
+  APK v2.1.1 (versionCode 14), apksigner verify passes (v2 + v3), assets
+  index.html inside the APK byte-identical to interface/. Keystore
+  untouched (md5 5838dea893db967543abd5420e421af2). GitHub main head
+  TBD, remote blob SHAs match local.
+  Phone-side Termux runs NOT yet tested — needs Ant on the phone.
+
 ## v2.1.0 — crawl scope fix + result recovery + discover domain fix (2026-12-09)
 
 - **Batch 1 — crawl stays on the exact host:** katana template now has
@@ -25,11 +81,11 @@
   Screenshots: interface/screenshots-v21/ (01-home, 02-recovered-results,
   03-results-view).
 - All three index.html copies byte-identical (md5
-  c3a02549f0b296ea11234ec27da7cf97): interface/, android assets, repo root.
+  c3e2cf4a30625443dc9ac0c751d364e0): interface/, android assets, repo root.
   APK v2.1.0 (versionCode 13), apksigner verify passes (v2 + v3), assets
   index.html inside the APK byte-identical to interface/. Keystore
   untouched (md5 5838dea893db967543abd5420e421af2). GitHub main head
-  4f544122b91949cb64494fc913cb663a7e091a85, remote blob SHAs match local.
+  0b26b6961ec4cb2e3cfc35fcba951cafb3f0738a, remote blob SHAs match local.
   Phone-side crawl/scope/recovery NOT yet tested — needs Ant on the phone.
 
 ## v2.0.0 — full recon upgrade (2026-12-09)

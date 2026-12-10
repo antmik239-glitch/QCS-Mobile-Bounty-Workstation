@@ -411,7 +411,7 @@ ls -l ~/go/bin/amass</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.1.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.1.1<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -463,6 +463,23 @@ function resetResultsFor(domain){
 function mergeInto(list, items, max){
   items.forEach(it => { if (it && list.indexOf(it) === -1) list.push(it); });
   if (list.length > max) list.length = max;
+}
+/* ---------- exact-host helpers (v2.1.1) ----------
+   Defense in depth for the page layer: the shell templates already
+   pin katana (-fs fqdn) and filter gau/jsfind to the exact host, but
+   the page must not trust that — a sibling subdomain (en.www.hyatt.com),
+   a lookalike (www.hyatt.com.evil.com) or a third-party URL must never
+   land in Results as if it belonged to the run's host. Exact host only:
+   no suffix match, no substring match. */
+function urlHost(u){
+  try { return new URL(u).hostname.toLowerCase(); } catch(e){ return ''; }
+}
+function isExactHostUrl(u, domain){
+  const h = urlHost(u);
+  return h !== '' && h === (domain || '').toLowerCase();
+}
+function runDomainFor(res){
+  return ((pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
 }
 const SECRET_EXPLAIN = {
   'aws_key': 'A key that looks like an Amazon (AWS) access key. If it is real, it can open that company’s Amazon account — and from there, read or change a lot.',
@@ -763,7 +780,13 @@ function interpretResult(res){
     return;
   }
   if (label.indexOf('crawl') === 0) {
-    const urls = [...new Set(out.split('\n').map(l => l.trim()).filter(l => /^https?:\/\//i.test(l)))];
+    // v2.1.1 Bug 1: filter crawl URLs to the exact run domain at the
+    // page layer too (same exact-host rule as the shell templates).
+    // Sibling subdomains and lookalike hosts are left out of Results.
+    const domain = runDomainFor(res);
+    const allUrls = [...new Set(out.split('\n').map(l => l.trim()).filter(l => /^https?:\/\//i.test(l)))];
+    const dropped = allUrls.filter(u => !isExactHostUrl(u, domain));
+    const urls = allUrls.filter(u => isExactHostUrl(u, domain));
     const js = urls.filter(u => /\.js(\?|#|$)/i.test(u));
     const api = urls.filter(u => /\/(api|graphql|rest|v1|v2|v3|auth|oauth|internal)\b|\.json(\?|#|$)/i.test(u));
     const params = urls.filter(u => u.indexOf('?') !== -1);
@@ -773,7 +796,7 @@ function interpretResult(res){
       if (list) list.hidden = true;
       return;
     }
-    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything. Full lists saved in Termux under crawl_' + currentDomain() + '/.');
+    setPlainResult('Crawled ' + urls.length + ' page' + (urls.length > 1 ? 's' : '') + ' — found ' + js.length + ' JavaScript file' + (js.length === 1 ? '' : 's') + ' and ' + api.length + ' API route' + (api.length === 1 ? '' : 's') + '.', 'Leads only — not confirmed findings. Open a JavaScript file or API route and check it by hand before you call it anything. Full lists saved in Termux under crawl_' + domain + '/.' + (dropped.length ? ' Left out ' + dropped.length + ' address' + (dropped.length > 1 ? 'es' : '') + ' from other hosts — only this host counts.' : ''));
     mergeInto(results.js, js, 100); mergeInto(results.api, api, 100); saveResults(); renderResults();
     crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
     if (list) {
@@ -808,7 +831,17 @@ function interpretResult(res){
       return { sev: p[1] || 'MEDIUM', type: p[2] || 'secret', loc: p[3] || '', preview: p[4] || '' };
     });
     const jsUrls = lines.filter(l => l.indexOf('QCS_JS|') === 0).map(l => l.slice(7));
-    const apiUrls = lines.filter(l => l.indexOf('QCS_API|') === 0).map(l => l.slice(8));
+    // v2.1.1 Bug 2: a QCS_API line is not automatically this site's.
+    // A plain path (/api/…) lives on this site; an absolute URL on
+    // another host is kept — the info is not lost — but labelled in
+    // plain English so it never reads as one of the target's own routes.
+    const domain = runDomainFor(res);
+    const apiUrls = lines.filter(l => l.indexOf('QCS_API|') === 0).map(l => l.slice(8).trim()).map(u => {
+      if (!/^https?:\/\//i.test(u)) return u;
+      const h = urlHost(u);
+      if (!h || h === domain) return u;
+      return u + ' — called by the site, but hosted elsewhere (third-party)';
+    });
     mergeInto(results.js, jsUrls, 100); mergeInto(results.api, apiUrls, 100);
     results.secrets = secrets.slice(0, 50); saveResults(); renderResults();
     crawlDone = true; store.set('crawlDone', true); showJsFindBtn(true);
@@ -1019,7 +1052,10 @@ function countResult(res, domain){
     return hits.length ? { 'possible issues': hits.length } : {};
   }
   if (label.indexOf('crawl') === 0) {
-    const urls = [...new Set(out.split('\n').map(l => l.trim()).filter(l => /^https?:\/\//i.test(l)))];
+    // v2.1.1 Bug 1: history counts use the same exact-host rule as
+    // Results, so a crawl's history entry never counts other hosts.
+    const d = (domain || (pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
+    const urls = [...new Set(out.split('\n').map(l => l.trim()).filter(l => /^https?:\/\//i.test(l) && isExactHostUrl(l, d)))];
     if (!urls.length) return {};
     const c = { 'pages crawled': urls.length };
     const js = urls.filter(u => /\.js(\?|#|$)/i.test(u)).length;
@@ -1103,12 +1139,21 @@ function clearRunHistory(){
     dragging = true; moved = false;
     const r = nav.getBoundingClientRect();
     startX = e.clientX; startY = e.clientY; origLeft = r.left; origTop = r.top;
-    nav.setPointerCapture(e.pointerId);
+    // v2.1.1 Bug 4: do NOT capture here. Capturing on pointerdown
+    // retargets the click that follows a plain tap to <nav> itself,
+    // so mouse clicks on the tab buttons never reached them (touch
+    // taps still worked). Capture only once the pointer has actually
+    // moved far enough to be a drag — see pointermove.
   });
   nav.addEventListener('pointermove', e => {
     if (!dragging) return;
     const dx = e.clientX - startX, dy = e.clientY - startY;
-    if (Math.abs(dx) + Math.abs(dy) > 6) { moved = true; nav.classList.add('dragging'); }
+    if (Math.abs(dx) + Math.abs(dy) > 6) {
+      if (!moved) {
+        moved = true; nav.classList.add('dragging');
+        try { nav.setPointerCapture(e.pointerId); } catch(err){}
+      }
+    }
     if (!moved) return;
     const r = nav.getBoundingClientRect();
     let left = Math.max(4, Math.min(window.innerWidth - r.width - 4, origLeft + dx));
@@ -1279,12 +1324,21 @@ function useFindingInReport(){
   const f = findings[explainedIdx];
   if (!f) return;
   $('reportDraft').value = buildReportDraft(f);
+  saveReportDraft();
   go('reports');
 }
 function fillReport(){
   const f = findings[0];
   $('reportDraft').value = f ? buildReportDraft(f)
     : 'Title\n\nSummary:\n\nSteps to reproduce:\n1. \n2. \n\nImpact:\n\nEvidence:\n';
+  saveReportDraft();
+}
+/* v2.1.1 Bug 3: the draft is saved to localStorage (qcs:reportDraft)
+   on every change — typed, or filled from a finding — and restored
+   on load, so a reload or an app kill no longer loses it. Nothing is
+   ever submitted: the draft is only stored on the phone. */
+function saveReportDraft(){
+  const el = $('reportDraft'); if (el) store.set('reportDraft', el.value);
 }
 function copyReport(){
   const el = $('reportDraft');
@@ -1293,6 +1347,7 @@ function copyReport(){
   if (navigator.clipboard) navigator.clipboard.writeText(el.value).catch(()=>{});
   $('copyMsg').textContent = 'Copied. Nothing was submitted.';
 }
+$('reportDraft').addEventListener('input', saveReportDraft); // v2.1.1 Bug 3: save every typed change
 function clearData(){
   if (confirm('Clear saved notes, targets, findings and checks?')) {
     ['notes','targets','findings','checks'].forEach(k => { try{ localStorage.removeItem('qcs:'+k); }catch(e){} });
@@ -1323,6 +1378,8 @@ $('toolList').innerHTML = [
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
 renderNotes(); renderTargets(); renderFindings(); renderChecks();
+const _savedDraft = store.get('reportDraft', '');
+if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();
 recoverLastResult(); // Batch 2: show a finished run's saved result if the app was killed mid-run
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); }
