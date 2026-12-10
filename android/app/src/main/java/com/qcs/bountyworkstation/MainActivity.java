@@ -415,7 +415,7 @@ public class MainActivity extends Activity {
                 // check and no approved-host check for this kind.
                 // Termux-installed + permission checks and the in-app
                 // confirm dialog still apply, same as every other run.
-                boolean noHost = "update-templates".equals(kind);
+                boolean noHost = "update-templates".equals(kind) || "fetch-program".equals(kind);
                 if (!noHost) {
                     if (!scopeVerified) {
                         return denied(res, "Scope is NOT verified. Read the HackerOne "
@@ -608,6 +608,15 @@ public class MainActivity extends Activity {
                     + "elif [ -x ~/QCS-Bounty/recon.sh ]; then R=~/QCS-Bounty/recon.sh; "
                     + "else echo 'QCS_ERROR: recon.sh not found. Expected ./recon.sh or ~/QCS-Bounty/modules/recon.sh'; exit 2; fi";
             switch (kind) {
+                case "fetch-program":
+                    // Fetch a Bugcrowd/HackerOne program page so the app can sift
+                    // its scope. This reads a public program page — it is not
+                    // testing a target, so no scope gate applies here. Only
+                    // https URLs on bugcrowd.com / hackerone.com are allowed.
+                    if (domain == null || !domain.matches("(?i)^https://(www\\.)?(bugcrowd\\.com|hackerone\\.com)/[A-Za-z0-9\\-_/.?=&%]+$")) {
+                        return "echo 'QCS_ERROR: not a Bugcrowd or HackerOne program link.'; exit 2;";
+                    }
+                    return "curl -sL -A 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36' --max-time 60 --max-filesize 500000 '" + domain + "' | head -c 400000";
                 case "discover":
                     // Full recon, file-first (v2.0.0): three sources, merged on disk.
                     // 1) recon.sh discover (subfinder -all) -> recon_<domain>/subdomains.txt

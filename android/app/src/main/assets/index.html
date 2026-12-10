@@ -239,9 +239,9 @@
   <section class="view home active legible" id="view-home">
     <div class="wrap">
       <div class="eyebrow">Current bounty</div>
-      <div class="notes-title">Hyatt</div>
-      <p class="notes-sub">HackerOne program — notes for this bounty, nothing else.</p>
-      <p class="target-line">Target: <b id="homeTarget">www.hyatt.com</b></p>
+      <div class="notes-title">Unity</div>
+      <p class="notes-sub">Bugcrowd program — notes for this bounty, nothing else.</p>
+      <p class="target-line">Target: <b id="homeTarget">id.unity.com</b></p>
       <button class="bigbtn" id="btnRunAll" onclick="runEverything()">Find vulnerabilities</button>
       <button class="bigbtn" id="btnRunCheck" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
@@ -261,6 +261,7 @@
       <div class="run-bar" id="homePipeBar" hidden><i></i></div>
       <p class="run-bar-note" id="homePipeNote" hidden></p>
       <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
+      <div id="blockersBox" style="margin-top:14px"></div>
       <span class="linklike" onclick="go('live')">See what's running — live log</span>
       <ul class="note-list" id="noteList"></ul>
       <span class="add-note" onclick="addNote()">+ Add note</span>
@@ -274,7 +275,7 @@
       <h1 class="ptitle">Recon</h1>
       <p class="psub">Automated recon, manual investigation. A scanner hit is only a lead — never a confirmed finding.</p>
       <p class="psub" id="termuxState">Termux: checking…</p>
-      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="www.hyatt.com" onchange="syncHomeTarget()"></div>
+      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="id.unity.com" onchange="syncHomeTarget()"></div>
       <p class="psub" id="scopeGate"></p>
       <button class="bigbtn" id="btnRunCheck2" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
@@ -285,7 +286,7 @@
       <button class="bigbtn secondary" id="btnFfuf2" onclick="oneTapFfuf()">Find hidden pages</button>
       <button class="bigbtn secondary" id="btnParams2" onclick="oneTapParams()">Find hidden parameters</button>
       <button class="bigbtn secondary" id="btnXss2" onclick="oneTapXss()">Check for XSS</button>
-      <p class="psub">Check for XSS sends test code to the site to see if it runs — only on an approved host, and only where the program allows that kind of testing. Check the Hyatt/Unity program rules first.</p>
+      <p class="psub">Check for XSS sends test code to the site to see if it runs — only on an approved host, and only where the program allows that kind of testing. Check the program rules first.</p>
       <p class="plain-result" id="plainResult"></p>
       <p class="plain-result-sub" id="plainResultSub"></p>
       <!-- Results — everything found, easy to see: eight plain lists, no digging through the run log. -->
@@ -360,6 +361,20 @@
     </div>
   </section>
 
+  <!-- PROGRAM INTEL -->
+  <section class="view legible" id="view-program">
+    <div class="wrap">
+      <h1 class="ptitle">Program Intel</h1>
+      <p class="psub">Paste a Bugcrowd or HackerOne program link — or paste the program text (the reliable way: these sites block direct reads, so the link fetch often comes back empty and the app will tell you to paste instead). The app sifts it the way a hunter does: what is in scope, what pays, what is excluded, what to do first, and what is in your way. A scan hit alone is never a report.</p>
+      <div class="field"><label>Program link — Bugcrowd or HackerOne</label><input type="text" id="programUrl" placeholder="https://bugcrowd.com/engagements/unity"></div>
+      <div class="field"><label>Or paste the program text here</label><textarea id="programText" rows="6" placeholder="Open the program page, copy the targets / scope / rewards / exclusions text, paste it here."></textarea></div>
+      <span class="linklike" onclick="siftProgram()">Sift this program</span>
+      <span class="linklike" onclick="clearProgram()" style="margin-left:18px">Clear</span>
+      <p class="psub" id="programStatus"></p>
+      <div id="programOut"></div>
+    </div>
+  </section>
+
   <!-- TARGETS -->
   <section class="view legible" id="view-targets">
     <div class="wrap">
@@ -367,9 +382,11 @@
       <p class="psub">Only assets confirmed by the current official program policy go in approved. Discovery alone never authorizes testing.</p>
       <ul class="plain" id="targetList"></ul>
       <span class="linklike" onclick="addTarget()">+ Add target</span>
+      <p class="psub">Unity — Bugcrowd, verified Dec 10, 2026 from bugcrowd.com/engagements/unity. 7 scannable hosts (the 2 download pages are paths on unity.com / unity3d.com, not hosts — those whole domains are NOT approved). Payouts $100–$3,000. Subdomain takeovers and automated tool reports are excluded — a scan hit alone is not a report, prove it by hand. Self-register with a @bugcrowdninja.com email.</p>
+      <span class="linklike" onclick="addUnityHosts()">+ Add Unity's 7 in-scope hosts to Approved hosts</span>
       <p class="foot-note">Approved hosts — your approved_hosts.txt. Exact hostnames only, from the official policy. Nothing runs unless the domain is on this list and scope is marked verified.</p>
       <ul class="plain" id="approvedList"></ul>
-      <div class="field"><label>Add approved host</label><input type="text" id="approvedInput" placeholder="www.hyatt.com"></div>
+      <div class="field"><label>Add approved host</label><input type="text" id="approvedInput" placeholder="id.unity.com"></div>
       <span class="linklike" onclick="addApproved()">+ Add approved host</span>
       <p class="foot-note">scope.txt — rules copied from the official policy.<br>discovered.txt — hostnames found, not authorized.<br>approved.txt — exact hostnames you verified, fail-closed.</p>
     </div>
@@ -415,7 +432,7 @@
       <p class="psub" id="idorScopeNote"></p>
       <p class="explain-h">How it works — five steps</p>
       <ol class="steps">
-        <li><span class="num">1</span><b>Make two test accounts.</b> For Unity: self-register with a @bugcrowdninja.com email. For Hyatt or Confluence: two test accounts on the target’s own test setup — never another real user’s account.</li>
+        <li><span class="num">1</span><b>Make two test accounts.</b> For Unity: self-register with a @bugcrowdninja.com email. For Confluence: two test accounts on your own test instance — never another real user’s account.</li>
         <li><span class="num">2</span><b>Log in as Account A</b> and open something that belongs to A — a profile, an order, a booking, a file, an API object — and note the ID in the address or the API request.</li>
         <li><span class="num">3</span><b>Log in as Account B, swap in A’s ID</b> — same page, same request, just A’s number instead of B’s — and see if the server serves A’s data.</li>
         <li><span class="num">4</span><b>Check what changed:</b> can B read A’s data (read IDOR), change it, or delete it (changing or deleting is the higher-value case)?</li>
@@ -482,7 +499,7 @@ ls -l ~/go/bin/katana ~/go/bin/gau</pre>
       <span class="linklike" onclick="copyCrawlInstall()">Copy install block</span>
       <p class="foot-note" id="crawlInstallMsg"></p>
       <p class="psub">The crawl now also checks robots.txt and sitemap.xml and parses JavaScript deeply (katana’s own -kf all and -jsl — built into katana, nothing extra to install), and it stops after about 5 minutes so a crawl stuck on a site that blocks it ends with a message instead of hanging.</p>
-      <p class="psub">Headless crawl (optional, off by default) — katana drives a real Chrome browser, so it sees pages on JavaScript-heavy sites (Hyatt, Unity store, Confluence) that a plain crawl misses. It needs Chrome in Termux first: <span class="mono">pkg install chromium</span>. Turn it on with the checkbox under Crawl site in Recon. Headless needs Chrome and may be too heavy / may not work on your phone — try it, and if it fails, turn it off and use the normal crawl. If headless fails, the app falls back to the normal crawl on its own and says so.</p>
+      <p class="psub">Headless crawl (optional, off by default) — katana drives a real Chrome browser, so it sees pages on JavaScript-heavy sites (Unity store, Confluence) that a plain crawl misses. It needs Chrome in Termux first: <span class="mono">pkg install chromium</span>. Turn it on with the checkbox under Crawl site in Recon. Headless needs Chrome and may be too heavy / may not work on your phone — try it, and if it fails, turn it off and use the normal crawl. If headless fails, the app falls back to the normal crawl on its own and says so.</p>
       <p class="psub">GraphQL — a later item, not a button yet: if a target turns out to run GraphQL, graphw00f (finds out if a site runs GraphQL and how it is set up) and clairvoyance (reads a GraphQL schema) are the tools for it. Nothing to install for them now.</p>
       <p class="psub">Real JavaScript analysis — install jsluice in Termux first (paste this whole block into Termux). jsluice (BishopFox) reads the actual JavaScript — not just text — so it finds endpoints built while the app runs (string concatenation, fetch() calls, query and body parameters) that a plain text search misses, plus secrets with the code around them. If jsluice is not installed, Check JavaScript for secrets still works — it just uses the built-in pattern check and says so plainly.</p>
       <pre class="mono" id="jsluiceInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
@@ -536,7 +553,7 @@ pip install arjun
 command -v arjun</pre>
       <span class="linklike" onclick="copyArjunInstall()">Copy install block</span>
       <p class="foot-note" id="arjunInstallMsg"></p>
-      <p class="psub">Check for XSS — install dalfox in Termux first (paste this whole block into Termux). Dalfox tests the parameter URLs from the crawl and ParamSpider for cross-site scripting — reflected and DOM XSS — and gives you a test link (PoC) for each hit. It sends test code to the site, so only run it on an approved host and only where the program allows that kind of testing — check the Hyatt/Unity program rules first. Stored XSS is not in this quick check: it needs the bad text to show up on a different page later, so check that by hand. If dalfox is not installed, Check for XSS says so plainly and runs nothing.</p>
+      <p class="psub">Check for XSS — install dalfox in Termux first (paste this whole block into Termux). Dalfox tests the parameter URLs from the crawl and ParamSpider for cross-site scripting — reflected and DOM XSS — and gives you a test link (PoC) for each hit. It sends test code to the site, so only run it on an approved host and only where the program allows that kind of testing — check the program rules first. Stored XSS is not in this quick check: it needs the bad text to show up on a different page later, so check that by hand. If dalfox is not installed, Check for XSS says so plainly and runs nothing.</p>
       <pre class="mono" id="dalfoxInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
 mkdir -p ~/go/bin
 export PATH="$HOME/go/bin:$PATH"
@@ -587,7 +604,7 @@ virustotal:
   - YOUR_VIRUSTOTAL_KEY
 EOF
 chmod 600 ~/.config/subfinder/provider-config.yaml
-subfinder -d www.hyatt.com -all -silent | head</pre>
+subfinder -d id.unity.com -all -silent | head</pre>
       <span class="linklike" onclick="copySubfinderKeys()">Copy setup block</span>
       <p class="foot-note" id="subfinderKeysMsg"></p>
       <p class="foot-note">Keep this file private — it holds your keys. Never share it, screenshot it, or paste it anywhere else. If a key stops working, get a fresh one from that site and replace just that line.</p>
@@ -633,7 +650,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.9.1<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v3.0.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -641,6 +658,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
 <nav id="nav">
   <button id="navToggle" type="button" aria-label="Collapse menu" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span id="navCurrentLabel">Home</span></button>
   <button data-tab="recon" onclick="go('recon')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Recon</button>
+  <button data-tab="program" onclick="go('program')"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg>Program</button>
   <button data-tab="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Targets</button>
   <button data-tab="findings" onclick="go('findings')"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4.5" ry="5.5"/><circle cx="12" cy="7.5" r="2.4"/><path d="M7.5 11L4 9M7.5 14H3.5M7.5 17l-3.5 2M16.5 11l3.5-2M16.5 14h3.5M16.5 17l3.5 2M12 5.2V3"/></svg>Findings</button>
   <button data-tab="reports" onclick="go('reports')"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg>Reports</button>
@@ -657,10 +675,24 @@ const store = {
 };
 let notes = store.get('notes', [
   { t:'Scope NOT verified — check the HackerOne policy first.', scope:true },
-  { t:'Review the Hyatt program rules and exact in-scope hostnames.', scope:false },
-  { t:'Run ./recon.sh discover www.hyatt.com only after scope is verified.', scope:false }
+  { t:'Review the program rules and exact in-scope hostnames.', scope:false },
+  { t:'Run ./recon.sh discover id.unity.com only after scope is verified.', scope:false }
 ]);
-let targets = store.get('targets', [{ n:'Hyatt — HackerOne', s:'Scope NOT verified' }]);
+let targets = store.get('targets', [{ n:'Unity — Bugcrowd', s:'Scope verified Dec 10, 2026 — 7 hosts, $100–$3,000, no subdomain takeovers, no automated tool reports' }]);
+/* Unity — Bugcrowd, verified Dec 10, 2026 from the official page.
+   Only the 7 hostnames are scannable. The 2 download entries are
+   paths (unity3d.com/get-unity/download/archive, unity.com/download)
+   — approving unity.com / unity3d.com wholesale would authorise a
+   whole domain that is NOT in scope, so they are never added here. */
+const UNITY_HOSTS = ['id.unity.com','api.unity.com','cloud.unity.com','store.unity.com','pay.unity.com','player-login.unity.com','services.unity.com'];
+function addUnityHosts(){
+  if (!scopeVerified) { alert('Mark scope verified first — read the program policy, then tap "I checked the policy — mark scope verified" in Recon.'); return; }
+  if (!confirm('Add Unity\'s 7 in-scope hosts to Approved hosts?\n\n' + UNITY_HOSTS.join('\n') + '\n\nOnly these 7 exact hostnames. No wildcard, no unity.com, no unity3d.com. Nothing runs on a host until it is on this list.')) return;
+  let added = 0;
+  UNITY_HOSTS.forEach(h => { if (!approvedHosts.includes(h)) { approvedHosts.push(h); added++; } });
+  store.set('approvedHosts', approvedHosts); renderApproved();
+  alert(added ? 'Added ' + added + ' Unity host' + (added > 1 ? 's' : '') + ' to Approved hosts. Set the domain in Recon to the one host you are working on — one host at a time.' : 'All 7 Unity hosts are already on your Approved hosts list.');
+}
 let findings = store.get('findings', []);
 let approvedHosts = store.get('approvedHosts', []);
 let scopeVerified = store.get('scopeVerified', false);
@@ -699,8 +731,8 @@ function mergeInto(list, items, max){
 /* ---------- exact-host helpers (v2.1.1) ----------
    Defense in depth for the page layer: the shell templates already
    pin katana (-fs fqdn) and filter gau/jsfind to the exact host, but
-   the page must not trust that — a sibling subdomain (en.www.hyatt.com),
-   a lookalike (www.hyatt.com.evil.com) or a third-party URL must never
+   the page must not trust that — a sibling subdomain (api.unity.com),
+   a lookalike (id.unity.com.evil.com) or a third-party URL must never
    land in Results as if it belonged to the run's host. Exact host only:
    no suffix match, no substring match. */
 function urlHost(u){
@@ -924,8 +956,6 @@ function checkSecretLive(i){
 const IDOR_TARGETS = {
   unity: { label: 'Unity', asset: 'services.unity.com',
     scope: 'Unity scope: 9 exact hosts only — id, api, cloud, store, pay, player-login and services.unity.com, plus the Unity Editor LTS archive and the Unity Hub download. No wildcard. Subdomain takeovers and automated-tool reports are excluded — manual checking is the whole game.' },
-  hyatt: { label: 'Hyatt', asset: 'www.hyatt.com',
-    scope: 'Hyatt scope: only www.hyatt.com is approved. en, blogo and homepage2 are leads only — do not test them until they are verified in scope.' },
   confluence: { label: 'Confluence', asset: 'your Confluence test instance',
     scope: 'Confluence scope: this only works on your own test instance. Make your own test instance first, and test the macros there by hand — never on a real company’s Confluence.' }
 };
@@ -943,10 +973,9 @@ const IDOR_IMPACTS = [
   { k: 'change', label: 'Change — B could change A’s data (higher value)' },
   { k: 'delete', label: 'Delete — B could delete A’s data (higher value)' }
 ];
-let idor = store.get('idorChecks', { target: 'unity', checks: { unity: {}, hyatt: {}, confluence: {} }, impact: 'read' });
-if (!idor.checks) idor.checks = { unity: {}, hyatt: {}, confluence: {} };
+let idor = store.get('idorChecks', { target: 'unity', checks: { unity: {}, confluence: {} }, impact: 'read' });
+if (!idor.checks) idor.checks = { unity: {}, confluence: {} };
 if (!idor.checks.unity) idor.checks.unity = {};
-if (!idor.checks.hyatt) idor.checks.hyatt = {};
 if (!idor.checks.confluence) idor.checks.confluence = {};
 if (!IDOR_TARGETS[idor.target]) idor.target = 'unity';
 if (!idor.impact) idor.impact = 'read';
@@ -1134,10 +1163,10 @@ function termuxCmd(kind, domain){
 }
 function currentDomain(){
   const el = $('reconDomain');
-  return el ? el.value.trim().toLowerCase() : 'www.hyatt.com';
+  return el ? el.value.trim().toLowerCase() : 'id.unity.com';
 }
 function gateOk(domain){
-  if (!scopeVerified) { alert('Scope is NOT verified. Read the Hyatt HackerOne policy, add the exact host to Approved hosts in Targets, then mark scope verified.'); return false; }
+  if (!scopeVerified) { alert('Scope is NOT verified. Read the program policy, add the exact host to Approved hosts in Targets, then mark scope verified.'); return false; }
   if (!approvedHosts.map(h => h.toLowerCase()).includes(domain)) { alert('That hostname is not on your Approved hosts list. Add it in Targets first — exact hostnames from the official policy only.'); return false; }
   return true;
 }
@@ -1188,7 +1217,7 @@ function gateBlockReason(domain){
 }
 function fixGate(){
   const domain = currentDomain();
-  if (!confirm('You checked the Hyatt HackerOne policy and this exact host (' + domain + ') is in scope?')) return;
+  if (!confirm('You checked the program policy and this exact host (' + domain + ') is in scope?')) return;
   scopeVerified = true; store.set('scopeVerified', scopeVerified);
   if (!approvedHosts.map(h => h.toLowerCase()).includes(domain)) { approvedHosts.push(domain); store.set('approvedHosts', approvedHosts); }
   renderScopeGate(); renderApproved(); showGateFix(false);
@@ -1634,7 +1663,7 @@ function interpretResult(res){
     const techNote = techNames.length ? ' ' + techSentence(techNames) : '';
     const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
     lastScanHitCount = hits.length; // the pipeline summary counts scan hits as "things flagged"
-    if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.' + techNote); return; }
+    if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'The site’s protection stopped the check. Don’t chase a 403.' + techNote); return; }
     if (hits.length) { setPlainResult('Found ' + hits.length + ' possible issue' + (hits.length > 1 ? 's' : '') + ' — check each one by hand.', hits.slice(0, 3).join('\n') + techNote); return; }
     setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.' + techNote);
     return;
@@ -1922,8 +1951,8 @@ function interpretResult(res){
   // wrong host.
   const domain = ((pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
   // v2.9.1: pull hostnames out of ANY line, not just bare-host lines.
-  // Amass v5 prints graph edges — "www.hyatt.com (FQDN) --> cname_record
-  // --> hyattprd.g1s.edgekey.net (FQDN)" — so a whole-line match misses
+  // Amass v5 prints graph edges — "id.unity.com (FQDN) --> cname_record
+  // --> example.edgekey.net (FQDN)" — so a whole-line match misses
   // every host it found (Dec 10: 3 subdomains in the output, counted 0).
   // Tokenise on anything that isn't a hostname character and keep tokens
   // that are the domain itself or a subdomain of it.
@@ -1933,7 +1962,7 @@ function interpretResult(res){
     const m = out.match(/Found (\d+) subdomains?/i);
     if (m) n = parseInt(m[1], 10);
   }
-  if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.'); return; }
+  if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'The site’s protection stopped the check. Don’t chase a 403.'); return; }
   if (n > 0) {
     mergeInto(results.subdomains, hosts, 200); saveResults(); renderResults();
     setPlainResult('Found ' + n + ' live subdomain' + (n > 1 ? 's' : '') + '.', 'Checked with subfinder (all sources) + amass + wordlist, then dnsx kept only hosts that actually resolve, duplicates removed with anew. Those are leads only — not approved. Tap “Check for vulnerabilities” to check the main site. Full lists saved in Termux under recon_' + domain + '/.');
@@ -2005,17 +2034,17 @@ function playLiveDemo(){
   const s = $('btnStopLive'); if (s) s.hidden = false;
   liveStatus('DEMO — mock run playing. Not a real scan, nothing sent to any site.');
   const lines = [
-    ['discover','running','$ ./recon.sh discover www.hyatt.com'],
+    ['discover','running','$ ./recon.sh discover id.unity.com'],
     ['discover',null,'subfinder: checking public sources…'],
-    ['discover',null,'subfinder: found en.www.hyatt.com, blogo.www.hyatt.com, homepage2.www.hyatt.com'],
+    ['discover',null,'subfinder: found id.unity.com'],
     ['discover',null,'amass: checking more sources… (slow, up to 3 min)'],
     ['discover',null,'dnsx: kept only hosts that actually resolve — 4 live'],
-    ['discover','done','✓ Discover done — 4 live subdomains. Saved to recon_www.hyatt.com/subdomains.txt'],
-    ['crawl','running','$ katana -u https://www.hyatt.com -d 3 -jc'],
+    ['discover','done','✓ Discover done — 1 live host. Saved to recon_id.unity.com/subdomains.txt'],
+    ['crawl','running','$ katana -u https://id.unity.com -d 3 -jc'],
     ['crawl',null,'katana: following links… 12 pages, 8 JavaScript files'],
     ['crawl',null,'gau: + 23 old URLs from web archives'],
-    ['crawl','done','✓ Crawl done — 35 URLs, 8 JS files. Saved to crawl_www.hyatt.com/'],
-    ['ffuf','running','$ ffuf -u https://www.hyatt.com/FUZZ -w common-paths.txt -rate 10'],
+    ['crawl','done','✓ Crawl done — 35 URLs, 8 JS files. Saved to crawl_id.unity.com/'],
+    ['ffuf','running','$ ffuf -u https://id.unity.com/FUZZ -w common-paths.txt -rate 10'],
     ['ffuf','done','✓ Hidden pages done — 2 found: /api/v2, /login'],
     ['params','running','$ ParamSpider + Arjun — mining archives, then testing the site'],
     ['params','done','✓ Hidden parameters done — 3 found: ?id=, ?search=, ?lang='],
@@ -2023,7 +2052,7 @@ function playLiveDemo(){
     ['jsfind',null,'jsluice: 14 endpoints built while the app runs, 1 possible secret'],
     ['jsfind','done','✓ JavaScript done — 14 endpoints, 1 possible secret (check it by hand)'],
     ['scan','running','$ httpx + nuclei — live check + known-bug check'],
-    ['scan',null,'httpx: 403 from Hyatt — site blocked the check, not a bug'],
+    ['scan',null,'httpx: 403 — site blocked the check, not a bug'],
     ['scan','done','✓ Scan done — 0 confirmed, 1 blocked (403)'],
     ['xss','running','$ dalfox — testing ?search= for XSS'],
     ['xss','done','✓ XSS done — 0 found.'],
@@ -2057,6 +2086,17 @@ window.__qcsTermuxResult = function(res){
     if (finishedRun && finishedRun.kind) liveSetStep(finishedRun.kind, 'done');
     if (!pipe) liveStatus('Last step finished — ' + (finishedRun ? (runKindLabel(finishedRun.kind) || finishedRun.kind) : 'run') + '. See Results for what it found.');
     if (res.stdoutOriginalLength) logTermux('note', '', 'Output was truncated by Termux (original length ' + res.stdoutOriginalLength + '). Full results are in Termux under recon_<domain>/');
+    if (finishedRun && finishedRun.kind === 'fetch-program') {
+      const txt = (res.stdout || '');
+      if (txt && !/QCS_ERROR/.test(txt)) {
+        $('programText').value = txt;
+        const prog = parseProgramText(stripHtml(txt)); store.set('programIntel', prog);
+        $('programStatus').textContent = 'Sifted the live program page.';
+        renderProgram(prog); renderBlockers();
+      } else {
+        $('programStatus').textContent = 'The page came back empty or blocked — paste the program text by hand instead.';
+      }
+    }
     interpretResult(res);
     appendRunDuration(dur);
     if (dur != null && pendingRun) store.set('lastRunDuration', { kind: pendingRun.kind, domain: pendingRun.domain, seconds: Math.round(dur), time: new Date().toISOString() });
@@ -2091,8 +2131,8 @@ function renderScopeGate(){
   const el = $('scopeGate'); if (!el) return;
   el.textContent = scopeVerified
     ? 'Scope verified by you — runs are allowed only on Approved hosts.'
-    : 'Scope NOT verified — no run is allowed until you check the HackerOne policy and mark it verified.';
-  const t = $('scopeToggle'); if (t) t.textContent = scopeVerified ? 'Unmark scope verified' : 'I checked the Hyatt policy — mark scope verified';
+    : 'Scope NOT verified — no run is allowed until you check the program policy and mark it verified.';
+  const t = $('scopeToggle'); if (t) t.textContent = scopeVerified ? 'Unmark scope verified' : 'I checked the program policy — mark scope verified';
 }
 function renderApproved(){
   const el = $('approvedList'); if (!el) return;
@@ -2384,7 +2424,7 @@ function clearRunHistory(){
    draggable in both states and its position still persists in
    qcs:navPos. Collapsed/expanded state persists in qcs:navCollapsed. */
 let navCollapsed = store.get('navCollapsed', false);
-const NAV_LABELS = { home:'Home', recon:'Recon', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings', idor:'Test for IDOR', live:'Live' };
+const NAV_LABELS = { home:'Home', recon:'Recon', program:'Program', targets:'Targets', findings:'Findings', reports:'Reports', tools:'Tools', settings:'Settings', idor:'Test for IDOR', live:'Live' };
 function applyNavCollapsed(collapsed){
   navCollapsed = collapsed;
   const navEl = $('nav'), tog = $('navToggle');
@@ -2410,6 +2450,144 @@ $('navToggle').addEventListener('click', e => {
 });
 applyNavCollapsed(navCollapsed);
 
+
+/* ---------- Program Intel: paste a program link or its text, get scope,
+   priorities, tasks and blockers — the sift a hunter does by hand. ---------- */
+const EXCLUSION_PHRASES = ['rate limiting','spamming','email spoofing','self-xss','window.opener','ssl/tls','cookie security','http header','defense in-depth','login/logout csrf','automated tool reports','autocomplete','open redirect','out of date','best practice','contact and support forms','html injection','subdomain takeover','denial of service','social engineering','physical attempts','zero days for third party'];
+const JUNK_HOSTS = ['bugcrowd.com','www.bugcrowd.com','hackerone.com','www.hackerone.com','google.com','www.google.com','facebook.com','twitter.com','x.com','linkedin.com','w3.org','schema.org','example.com'];
+function stripHtml(t){ const d=document.createElement('div'); d.innerHTML=t; return d.textContent||''; }
+function hostPriority(h){
+  const x=h.toLowerCase();
+  if (/(^|[.\-])(api|auth|login|sso|oauth|pay|billing|checkout|id|accounts?|identity)/.test(x)) return {rank:1, why:'Money or identity lives here — IDOR, auth bypass and account takeover pay the most.'};
+  if (/store|shop|cart|cloud|services|admin|dashboard|portal|console/.test(x)) return {rank:2, why:'Real user data and paid features — broken access control and IDOR are the first tests.'};
+  if (/^(www|app|web|mobile|m)\./.test(x)) return {rank:3, why:'Main app surface — crawl it, map the flows, then test the logged-in parts by hand.'};
+  return {rank:4, why:'Lower priority — recon it, but prove a real impact before spending time here.'};
+}
+function computeBlockers(){
+  const b=[];
+  if (!scopeVerified) b.push('Scope is NOT verified — tap the scope toggle in Recon after reading the program policy. Nothing can run until then.');
+  if (!approvedHosts.length) b.push('No approved hosts yet — add exact hostnames from the official policy in Targets.');
+  const d=currentDomain();
+  if (approvedHosts.length && !approvedHosts.map(h=>h.toLowerCase()).includes(d)) b.push('Current domain ('+d+') is not on your Approved hosts list — add it in Targets or change the domain in Recon.');
+  if (!IN_APP) b.push('You are on the website, not the app — Termux runs only in the APK. Install it to run recon.');
+  else {
+    try { const st=JSON.parse(QCS.termuxStatus()); if (!st || !st.termuxInstalled) b.push('Termux is not installed or not reachable — install Termux and open it once.'); } catch(e){ b.push('Termux status could not be read — open Termux once, then come back.'); }
+  }
+  const prog=store.get('programIntel', null);
+  if (prog && prog.hosts && prog.hosts.length && !prog.hosts.some(h=>approvedHosts.map(a=>a.toLowerCase()).includes(h))) b.push('Program hosts were found but none are on your Approved hosts list yet — tap “Add all in-scope hosts” in Program.');
+  if (!prog) b.push('No program sifted yet — paste a Bugcrowd or HackerOne link in Program and tap “Sift this program”.');
+  return b;
+}
+function renderBlockers(){
+  const el=$('blockersBox'); if(!el) return;
+  const b=computeBlockers();
+  el.innerHTML = '<p class="psub" style="font-weight:700;color:#111">What is in the way</p>' + (b.length
+    ? '<ul class="plain">' + b.map(x=>'<li>⛔ '+esc(x)+'</li>').join('') + '</ul>'
+    : '<p class="psub">Nothing in the way — scope verified, host approved, Termux reachable. Pick a host and run.</p>');
+}
+function parseProgramText(raw){
+  const text = raw.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+  const lower = text.toLowerCase();
+  const platform = /bugcrowd/.test(lower) ? 'Bugcrowd' : /hackerone/.test(lower) ? 'HackerOne' : 'Unknown program';
+  const TLDS = ['com','net','org','io','dev','app','co','ai','me','gg','tv','xyz','us','uk','de','fr','ca','au','nl','se','ch','jp','in','br','es','it','tech','cloud','site','online','store','shop','game','games','gg'];
+  const found = {};
+  (text.match(/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+/gi)||[])
+    .forEach(h=>{ h=h.toLowerCase().replace(/\.$/,''); const tld=h.split('.').pop();
+      if (h.includes('.') && TLDS.includes(tld) && !JUNK_HOSTS.includes(h) && !/\.(png|jpg|jpeg|gif|css|js|svg|pdf)$/.test(h) && h.length<64 && !/^\d/.test(h.split('.')[0])) found[h]=true; });
+  // A bare root (unity.com) is NOT approved just because a download path
+  // on it is listed — only flag it, never bulk-add it. A root is flagged
+  // when subdomains of the same root are also listed.
+  const roots = new Set(Object.keys(found).map(h=>h.split('.').slice(-2).join('.')));
+  const hosts = Object.keys(found).map(h=>{
+    const parts=h.split('.');
+    const isRoot = parts.length===2;
+    // Any bare root is flagged: bulk-adding a whole domain is how you
+    // test out of scope. Only a subdomain list is safe to bulk-add.
+    const flagged = isRoot;
+    return {h, ...hostPriority(h), flagged, why: flagged ? 'ROOT DOMAIN ONLY — the policy may list only a download path on it. Do NOT add this as a host until you have read the policy and confirmed the whole domain is in scope.' : hostPriority(h).why};
+  }).sort((a,b)=>(a.flagged?1:0)-(b.flagged?1:0) || a.rank-b.rank || a.h.localeCompare(b.h));
+  const bounty = (text.match(/\$[\d,]+(?:\s*(?:–|-|to)\s*\$[\d,]+)?/g)||[]).slice(0,6);
+  const excluded = EXCLUSION_PHRASES.filter(p=>lower.includes(p));
+  const name = (text.match(/([A-Z][A-Za-z0-9 .&-]{2,40})\s*(?:—|–|-)\s*Bugcrowd/i)||[])[1] || (text.match(/Unity|Confluence|Hyatt/i)||[])[0] || 'This program';
+  return {platform, name, hosts, bounty, excluded, textLen:text.length};
+}
+function renderProgram(prog){
+  const el=$('programOut'); if(!el) return;
+  if (!prog.hosts.length){
+    el.innerHTML='<p class="psub">No in-scope hosts found in that text. If the page needed a login or blocked the read, paste the program text by hand — open the page, copy the Targets / scope section, paste it in the box above.</p>';
+    return;
+  }
+  const tasks=[
+    '1. Read the policy, mark scope verified in Recon.',
+    '2. Add the hosts below to Approved hosts (one tap).',
+    '3. Make your test account — Bugcrowd: @bugcrowdninja.com email. Never use another real user’s account.',
+    '4. Run recon on ONE host at a time, starting at priority 1.',
+    '5. Test by hand: IDOR and broken access control first, then XSS and auth. A scanner hit is a lead, not a finding.',
+    '6. Write the report with steps to reproduce and a screenshot or video — automated tool output alone is rejected.'
+  ];
+  el.innerHTML =
+    '<p class="psub"><b>'+esc(prog.name)+'</b> — '+esc(prog.platform)+' · '+prog.hosts.length+' in-scope host'+(prog.hosts.length>1?'s':'')+(prog.bounty.length?' · pays '+esc(prog.bounty.join(', ')):'')+'</p>'
+    + '<p class="psub" style="font-weight:700;color:#111">In scope — in priority order</p><ul class="plain">'
+    + prog.hosts.map(x=>'<li><b>'+esc(x.h)+'</b> — '+(x.flagged?'⚠️ FLAGGED: ':'P'+x.rank+': ')+esc(x.why)+(x.flagged?'':' <span class="linklike" onclick="setActiveHost(\''+esc(x.h)+'\')">Set as active host</span>')+'</li>').join('') + '</ul>'
+    + '<span class="linklike" onclick="addProgramHosts()">Add all in-scope hosts to Approved hosts</span>'
+    + '<p class="psub" style="font-weight:700;color:#111;margin-top:18px">Excluded — do not report these</p><ul class="plain">'
+    + (prog.excluded.length ? prog.excluded.map(x=>'<li>'+esc(x)+'</li>').join('') : '<li>None detected in the pasted text — read the exclusions section yourself before reporting.</li>') + '</ul>'
+    + '<p class="psub" style="font-weight:700;color:#111;margin-top:18px">Tasks — in order</p><ul class="plain">'
+    + tasks.map(t=>'<li>'+esc(t)+'</li>').join('') + '</ul>';
+}
+function setActiveHost(h){
+  const el=$('reconDomain'); if(el){ el.value=h; syncHomeTarget(); }
+  store.set('programIntel', store.get('programIntel', {}));
+  $('programStatus').textContent='Active host is now '+h+'. Check it is on your Approved hosts list, then run from Home or Recon.';
+  renderBlockers();
+}
+function addProgramHosts(){
+  const prog=store.get('programIntel', null);
+  if (!prog || !prog.hosts.length){ alert('Sift a program first — no hosts to add yet.'); return; }
+  if (!scopeVerified){ alert('Mark scope verified first — read the program policy, then tap the scope toggle in Recon.'); return; }
+  if (!confirm('Add '+prog.hosts.length+' in-scope host'+(prog.hosts.length>1?'s':'')+' to Approved hosts?\n\n'+prog.hosts.map(x=>x.h).join('\n')+'\n\nExact hostnames only. Nothing runs on a host until it is on this list.')) return;
+  let added=0, skipped=0; prog.hosts.forEach(x=>{ if(x.flagged){ skipped++; return; } if(!approvedHosts.includes(x.h)){ approvedHosts.push(x.h); added++; } });
+  store.set('approvedHosts', approvedHosts); renderApproved(); renderBlockers();
+  $('programStatus').textContent = (added ? 'Added '+added+' host'+(added>1?'s':'')+' to Approved hosts.' : 'All of them were already approved.') + (skipped ? ' Skipped '+skipped+' flagged root domain'+(skipped>1?'s':'')+' — check the policy before adding a whole domain.' : '');
+}
+function siftProgram(){
+  const url=($('programUrl').value||'').trim();
+  const pasted=($('programText').value||'').trim();
+  const st=$('programStatus');
+  if (pasted){
+    const prog=parseProgramText(pasted); store.set('programIntel', prog);
+    st.textContent='Sifted '+prog.textLen.toLocaleString()+' characters of program text.';
+    renderProgram(prog); renderBlockers(); return;
+  }
+  if (!url){ alert('Paste a program link or paste the program text first.'); return; }
+  if (!/^https:\/\/(www\.)?(bugcrowd\.com|hackerone\.com)\//i.test(url)){ alert('That does not look like a Bugcrowd or HackerOne program link. Paste one starting https://bugcrowd.com/ or https://hackerone.com/'); return; }
+  if (IN_APP){
+    st.textContent='Fetching the program page through Termux…';
+    try {
+      const r=JSON.parse(QCS.termuxRun('fetch-program', url, '[]', true, true));
+      if (!r.ok){ st.textContent='Could not fetch: '+r.error+' — paste the program text by hand instead.'; return; }
+      pendingRun={kind:'fetch-program', domain:url};
+      logTermux('fetch-program', url, 'Sent to Termux (id '+r.executionId+') — page text returns here.');
+    } catch(e){ st.textContent='Could not send to Termux: '+e+' — paste the program text by hand instead.'; }
+    return;
+  }
+  st.textContent='Trying to read the page…';
+  fetch(url).then(r=>r.text()).then(t=>{
+    const prog=parseProgramText(stripHtml(t)); store.set('programIntel', prog);
+    st.textContent='Sifted the live page.';
+    renderProgram(prog); renderBlockers();
+  }).catch(e=>{
+    st.textContent='Could not read the page directly — Bugcrowd/HackerOne block direct reads or need a login. Paste the program text by hand: open the page, copy the Targets / scope section, paste it above, tap Sift.';
+    renderBlockers();
+  });
+}
+function clearProgram(){ $('programUrl').value=''; $('programText').value=''; $('programOut').innerHTML=''; $('programStatus').textContent=''; store.set('programIntel', null); renderBlockers(); }
+function restoreProgram(){
+  const prog=store.get('programIntel', null);
+  if (prog) renderProgram(prog);
+  renderBlockers();
+}
+
 function go(tab){
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   $('view-' + tab).classList.add('active');
@@ -2424,7 +2602,7 @@ function renderNotes(){
 }
 function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function addNote(){
-  const t = prompt('New note for Hyatt:');
+  const t = prompt('New note for Unity:');
   if (t && t.trim()) { notes.push({t:t.trim(), scope:false}); store.set('notes', notes); renderNotes(); }
 }
 function delNote(i){ notes.splice(i,1); store.set('notes', notes); renderNotes(); }
@@ -2625,7 +2803,7 @@ $('toolList').innerHTML = [
 renderNotes(); renderTargets(); renderFindings(); renderChecks(); renderIdor();
 const _savedDraft = store.get('reportDraft', '');
 if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
-renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults(); liveReset();
+renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreProgram(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults(); liveReset();
 // v2.8.0: if a full "Find vulnerabilities" run finished before, show
 // its plain-English summary again — only when there are results to
 // back it up, so a fresh install never shows a stale summary.
