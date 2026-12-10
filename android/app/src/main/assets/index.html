@@ -232,6 +232,7 @@
       <div class="notes-title">Hyatt</div>
       <p class="notes-sub">HackerOne program — notes for this bounty, nothing else.</p>
       <p class="target-line">Target: <b id="homeTarget">www.hyatt.com</b></p>
+      <button class="bigbtn" id="btnRunAll" onclick="runEverything()">Find vulnerabilities</button>
       <button class="bigbtn" id="btnRunCheck" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
       <button class="bigbtn secondary" id="btnCrawl" onclick="oneTapCrawl()" hidden>Crawl site</button>
@@ -246,6 +247,9 @@
       <p class="run-timer" id="homeTimer" hidden></p>
       <div class="run-bar" id="homeBar" hidden><i></i></div>
       <p class="run-bar-note" id="homeBarNote" hidden></p>
+      <p class="run-timer" id="homePipeTimer" hidden></p>
+      <div class="run-bar" id="homePipeBar" hidden><i></i></div>
+      <p class="run-bar-note" id="homePipeNote" hidden></p>
       <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <ul class="note-list" id="noteList"></ul>
       <span class="add-note" onclick="addNote()">+ Add note</span>
@@ -319,6 +323,9 @@
       <p class="run-timer" id="reconTimer" hidden></p>
       <div class="run-bar" id="reconBar" hidden><i></i></div>
       <p class="run-bar-note" id="reconBarNote" hidden></p>
+      <p class="run-timer" id="reconPipeTimer" hidden></p>
+      <div class="run-bar" id="reconPipeBar" hidden><i></i></div>
+      <p class="run-bar-note" id="reconPipeNote" hidden></p>
       <ul class="plain" id="crawlList" hidden></ul>
       <span class="linklike" id="gateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
       <p class="psub">Runs only in the APK — this website cannot run Termux commands. Every run shows you the exact command first and asks you to confirm it.</p>
@@ -451,7 +458,7 @@
       <p class="run-timer" id="toolsTimer" hidden></p>
       <div class="run-bar" id="toolsBar" hidden><i></i></div>
       <p class="run-bar-note" id="toolsBarNote" hidden></p>
-      <p class="psub">To run a check, go back Home and tap <b>Run check</b> — that is the only button you need.</p>
+      <p class="psub">To run everything at once, go back Home and tap <b>Find vulnerabilities</b> — that is the only button you need. To run one step at a time, use the buttons in Recon.</p>
       <p class="psub">Tools run in the APK only, on an approved host, after scope is verified. Nuclei is rate-limited and uses a limited template set (cve, exposure, misconfig) — it is still an active check, so only run it on a verified in-scope host.</p>
       <p class="psub">Crawl module — install katana + gau in Termux first (paste this whole block into Termux):</p>
       <pre class="mono" id="crawlInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
@@ -596,7 +603,7 @@ subfinder -d www.hyatt.com -all -silent | head</pre>
       <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
       <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
       <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v2.7.0<br>Research · Validate · Report</p>
+      <p class="foot-note">QCS Mobile Bounty Workstation v2.8.0<br>Research · Validate · Report</p>
     </div>
   </section>
 </div>
@@ -629,6 +636,7 @@ let scopeVerified = store.get('scopeVerified', false);
 let lastTermux = store.get('termuxLog', null);
 let discoverDone = store.get('discoverDone', false);
 let pendingRun = null; // kind + domain of the run whose result we are waiting for
+let lastScanHitCount = 0; // scan hits from the current pipeline run only (reset when "Find vulnerabilities" starts)
 
 /* ---------- results view — everything found, easy to see ----------
    One object, its own localStorage key (qcs:results): live subdomains,
@@ -850,6 +858,7 @@ function saveXssAsFinding(i){
    uses the key — it only asks whether it is still valid. */
 function checkSecretLive(i){
   const sec = results.secrets[i]; if (!sec) return;
+  if (pipe) { alert('The full check is still running — wait for it to finish, then check this key.'); return; }
   const domain = currentDomain();
   const file = (sec.loc || '').split(':')[0];
   if (!file || !/^[0-9]+\.js$/.test(file)) {
@@ -1034,7 +1043,10 @@ function updateRunTimer(){
   const elapsed = (Date.now() - runTimer.startedAt) / 1000;
   const frac = Math.min(elapsed / runTimer.expectedSec, 1);
   const over = elapsed > runTimer.expectedSec;
-  const text = 'Running… ' + fmtClock(elapsed) + ' · usually takes ' + runTimer.expectedLabel + '.';
+  // While the pipeline runs, the per-step timer names the step it is
+  // on — the overall progress lives in the pipeline timer above it.
+  const stepPrefix = (pipe && pipe.steps[pipe.idx]) ? pipe.steps[pipe.idx].name + ' — ' : '';
+  const text = stepPrefix + 'Running… ' + fmtClock(elapsed) + ' · usually takes ' + runTimer.expectedLabel + '.';
   const note = over ? 'Taking longer than usual — still running. This can happen on slow sites; give it a bit more time.'
     : frac >= 0.66 ? 'Almost through the usual time.'
     : frac >= 0.33 ? 'About halfway through the usual time.'
@@ -1098,15 +1110,27 @@ function gateOk(domain){
   if (!approvedHosts.map(h => h.toLowerCase()).includes(domain)) { alert('That hostname is not on your Approved hosts list. Add it in Targets first — exact hostnames from the official policy only.'); return false; }
   return true;
 }
+/* Send one run to Termux with no confirm and no alert. Returns
+   { ok:true, executionId } or { ok:false, error }. Used by the
+   one-button pipeline (which already confirmed once, at the start)
+   and by runInTermux below (which confirms first, then calls this).
+   The gate is still enforced per step inside QCS.termuxRun, so a
+   step can never run on an unapproved host even mid-pipeline. */
+function sendRunToTermux(kind, domain, background){
+  let r;
+  try { r = JSON.parse(QCS.termuxRun(kind, domain, JSON.stringify(approvedHosts), scopeVerified, background)); }
+  catch(e){ return { ok: false, error: 'Could not send to Termux: ' + e }; }
+  if (!r.ok) return { ok: false, error: r.error || 'Termux run was blocked.' };
+  return { ok: true, executionId: r.executionId };
+}
 function runInTermux(kind, domain, background){
   if (!IN_APP) { alert('Termux runs only in the QCS app (APK), not on this website. The browser cannot run Termux commands. Install the APK and tap Run there.'); return; }
+  if (pipe) { alert('The full check is still running — wait for it to finish, then run one step.'); return; }
   if (!gateOk(domain)) return;
   const cmd = termuxCmd(kind, domain);
   if (!confirm('Run this in Termux?\n\n' + cmd + '\n\nApproved host only, rate-limited, non-destructive. Nothing is submitted anywhere.')) return;
-  let r;
-  try { r = JSON.parse(QCS.termuxRun(kind, domain, JSON.stringify(approvedHosts), scopeVerified, background)); }
-  catch(e){ alert('Could not send to Termux: ' + e); return; }
-  if (!r.ok) { alert(r.error || 'Termux run was blocked.'); logTermux(kind, domain, 'BLOCKED: ' + (r.error || 'unknown')); return; }
+  const r = sendRunToTermux(kind, domain, background);
+  if (!r.ok) { alert(r.error); logTermux(kind, domain, 'BLOCKED: ' + r.error); return; }
   pendingRun = { kind, domain };
   startRunTimer(kind);
   logTermux(kind, domain, 'Sent to Termux (id ' + r.executionId + ')' + (background ? ' — output returns here when it finishes.' : ' — opening the live session in Termux.'));
@@ -1249,6 +1273,175 @@ function oneTapXss(){
   setPlainResult('Checking ' + domain + ' for XSS…', 'Dalfox tests the parameter URLs from the crawl and ParamSpider — reflected and DOM XSS, rate-limited, this host only. Usually takes about 2–3 minutes. Dalfox sends test code to the site, so only run it where the program allows that kind of testing — check the program rules first. Results show here.');
   runInTermux('xss', domain, true);
 }
+/* ---------- one-button "Find vulnerabilities" — run everything ----------
+   One tap, one confirm, then the whole pipeline in order with no
+   further taps: discover → crawl → hidden pages → parameters →
+   JavaScript secrets → scan → XSS (only if parameterised URLs exist).
+   The IDOR helper stays manual and is NOT in the pipeline.
+   Each step reuses its own one-tap kind and Termux template, so the
+   fail-closed gate, the exact-host pinning and the rate limits are
+   unchanged — the only difference is the pipeline sends without a
+   confirm per step, because the one confirm at the start already
+   shows the whole pipeline in plain English.
+   A step whose tool is missing, or that finds nothing, never stalls
+   the pipeline: the result is noted in plain English and the next
+   step runs. Individual buttons are blocked while the pipeline runs
+   (they would overwrite the run the pipeline is waiting for) — they
+   work again as soon as it finishes. The summary at the end is one
+   plain-English line with the counts and a "likely real" line; the
+   detail stays in the Results view underneath, on tap. */
+const PIPE_STEP_DEFS = [
+  { key: 'discover', kind: 'discover', name: 'Finding subdomains', expect: 180, expectLabel: 'about 2–4 minutes' },
+  { key: 'crawl', kind: null, name: 'Crawling the site', expect: 120, expectLabel: 'about 1–3 minutes' }, // kind picked at start: crawl, or crawl-headless if Ant ticked it on
+  { key: 'ffuf', kind: 'ffuf', name: 'Looking for hidden pages', expect: 90, expectLabel: 'about 1–2 minutes' },
+  { key: 'params', kind: 'params', name: 'Looking for hidden parameters', expect: 240, expectLabel: 'about 3–5 minutes' },
+  { key: 'jsfind', kind: 'jsfind', name: 'Checking JavaScript for secrets', expect: 120, expectLabel: 'about 1–3 minutes' },
+  { key: 'scan', kind: 'scan', name: 'Checking for vulnerabilities', expect: 90, expectLabel: 'about 1–2 minutes' },
+  { key: 'xss', kind: 'xss', name: 'Checking for XSS', expect: 150, expectLabel: 'about 2–3 minutes', needsParamUrls: true }
+];
+let pipe = null; // the active pipeline, or null when nothing is running
+function pipelineActive(){ return !!pipe; }
+function buildPipeSteps(){
+  const headless = store.get('crawlHeadless', false);
+  return PIPE_STEP_DEFS.map(s => {
+    if (s.key === 'crawl') return { key: 'crawl', kind: headless ? 'crawl-headless' : 'crawl', name: headless ? 'Crawling the site (headless — a real browser)' : 'Crawling the site', expect: headless ? 240 : 120, expectLabel: headless ? 'about 3–5 minutes' : 'about 1–3 minutes' };
+    return { key: s.key, kind: s.kind, name: s.name, expect: s.expect, expectLabel: s.expectLabel, needsParamUrls: !!s.needsParamUrls };
+  });
+}
+function runEverything(){
+  if (pipe) { alert('The full check is already running — wait for it to finish. No more taps needed.'); return; }
+  const domain = currentDomain(); syncHomeTarget(); resetResultsFor(domain);
+  const blocked = gateBlockReason(domain);
+  if (blocked) { setPlainResult('Blocked — ' + blocked, 'Tap “Fix this” below, then tap Find vulnerabilities again. Nothing ran.'); showGateFix(true); return; }
+  if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Find vulnerabilities there. The website cannot run Termux.'); return; }
+  showGateFix(false);
+  const steps = buildPipeSteps();
+  const totalMin = Math.round(steps.reduce((a, s) => a + s.expect, 0) / 60);
+  const plan = steps.map((s, i) => (i + 1) + '. ' + s.name + ' (' + s.expectLabel + ')' + (s.needsParamUrls ? ' — only if there are URLs with parameters' : '')).join('\n');
+  if (!confirm('Run everything on ' + domain + '?\n\nOne tap runs the whole check, in order:\n' + plan + '\n\nAbout ' + totalMin + ' minutes in total. Approved host only, rate-limited, non-destructive. Nothing is submitted anywhere. You can watch it run — no more taps needed.')) return;
+  lastScanHitCount = 0;
+  pipe = { domain: domain, steps: steps, idx: 0, startedAt: Date.now(), totalSec: steps.reduce((a, s) => a + s.expect, 0), notes: [], intervalId: null };
+  const btn = $('btnRunAll'); if (btn) { btn.textContent = 'Running…'; btn.disabled = true; }
+  setPipeVisible(true);
+  setPlainResult('Finding vulnerabilities on ' + domain + '…', 'Running the whole check, step by step. No more taps needed — watch the progress below.');
+  logTermux('run-everything', domain, 'Pipeline started — ' + steps.length + ' steps, about ' + totalMin + ' minutes in total.');
+  pipe.intervalId = setInterval(updatePipeTimer, 1000);
+  updatePipeTimer();
+  sendPipeStep();
+}
+/* XSS needs URLs with a ? in them to test. Those come from the crawl
+   (a URL with a query string in the JavaScript / API lists) or from
+   the parameters step — if neither found any, the XSS step is skipped
+   with a plain note and nothing is sent. */
+function hasParamUrls(){
+  if ((results.params || []).length) return true;
+  return (results.js || []).concat(results.api || []).some(u => u.indexOf('?') !== -1);
+}
+function sendPipeStep(){
+  if (!pipe) return;
+  if (pipe.idx >= pipe.steps.length) { finishPipeline(); return; }
+  const step = pipe.steps[pipe.idx];
+  if (step.needsParamUrls && !hasParamUrls()) {
+    pipe.notes.push('Check for XSS — skipped, no URLs with parameters yet. Crawl site and Find hidden parameters first, then Check for XSS on its own.');
+    logTermux(step.kind, pipe.domain, 'PIPELINE SKIP: no parameterised URLs, so nothing was sent.');
+    pipe.idx++;
+    sendPipeStep();
+    return;
+  }
+  const r = sendRunToTermux(step.kind, pipe.domain, true);
+  if (!r.ok) {
+    pipe.notes.push(step.name + ' — couldn’t run: ' + (r.error || 'Termux didn’t take it') + '. The rest of the check still ran.');
+    logTermux(step.kind, pipe.domain, 'PIPELINE SKIP: ' + (r.error || 'send failed'));
+    pipe.idx++;
+    sendPipeStep();
+    return;
+  }
+  pendingRun = { kind: step.kind, domain: pipe.domain, pipelineStep: true };
+  startRunTimer(step.kind);
+  setPlainResult(step.name + ' on ' + pipe.domain + '…', 'Step ' + (pipe.idx + 1) + ' of ' + pipe.steps.length + ' — usually ' + step.expectLabel + '. No more taps needed.');
+  logTermux(step.kind, pipe.domain, 'Pipeline step ' + (pipe.idx + 1) + '/' + pipe.steps.length + ' sent to Termux (id ' + r.executionId + ').');
+  updatePipeTimer();
+}
+/* What the step that just finished means for the summary: a missing
+   tool, an empty result, or a step that could not run are noted in
+   plain English so the final summary says so instead of going quiet.
+   Called from __qcsTermuxResult while the step's own plain-English
+   result is still on screen, before the next step overwrites it. */
+function notePipeStep(finishedRun, res){
+  if (!pipe) return;
+  const step = pipe.steps[pipe.idx];
+  if (!step) return;
+  const out = ((res.stdout || '') + '\n' + (res.stderr || '')).trim();
+  if (/Missing tool/i.test(out)) {
+    pipe.notes.push(step.name + ' — skipped, a tool isn’t installed yet (see Tools for the install block). The rest of the check still ran.');
+    return;
+  }
+  if (step.key === 'xss' && /No URLs with parameters/i.test(out)) {
+    pipe.notes.push('Check for XSS — skipped, no URLs with parameters yet.');
+    return;
+  }
+  if (step.key === 'jsfind' && /No crawl results yet|No JavaScript files/i.test(out)) {
+    pipe.notes.push('Checking JavaScript — skipped, no JavaScript files from the crawl.');
+    return;
+  }
+  const plain = $('plainResult') ? $('plainResult').textContent : '';
+  if (/^(Nothing found|No .* found|Run didn’t finish|Couldn’t|Run Crawl site first)/.test(plain)) {
+    pipe.notes.push(step.name + ' — ' + plain.charAt(0).toLowerCase() + plain.slice(1));
+  }
+}
+function finishPipeline(){
+  if (!pipe) return;
+  const totalSec = (Date.now() - pipe.startedAt) / 1000;
+  const notes = pipe.notes.slice();
+  const domain = pipe.domain;
+  if (pipe.intervalId) clearInterval(pipe.intervalId);
+  pipe = null;
+  stopRunTimer();
+  setPipeVisible(false);
+  const btn = $('btnRunAll'); if (btn) { btn.textContent = 'Find vulnerabilities'; btn.disabled = false; }
+  const nSub = results.subdomains.length, nHidden = (results.hidden || []).length, nSec = results.secrets.length, nXss = (results.xss || []).length;
+  const nFlagged = lastScanHitCount + nXss;
+  const nVerifiedXss = (results.xss || []).filter(x => x.verified).length;
+  const nHighSec = results.secrets.filter(s => s.sev === 'HIGH').length;
+  const likelyReal = nVerifiedXss + nHighSec;
+  const main = 'Found ' + nSub + ' live subdomain' + (nSub === 1 ? '' : 's') + ', ' + nHidden + ' hidden page' + (nHidden === 1 ? '' : 's') + ', ' + nSec + ' possible secret' + (nSec === 1 ? '' : 's') + ', ' + nFlagged + ' thing' + (nFlagged === 1 ? '' : 's') + ' flagged — tap one below to see it.';
+  let sub = '';
+  if (likelyReal) sub += likelyReal + (likelyReal === 1 ? ' of these looks' : ' of these look') + ' most likely real — start there. ';
+  else if (nFlagged || nSec) sub += 'Nothing is proven yet — every item is a lead until you check it by hand. ';
+  sub += 'Details and raw output are underneath in Results — tap a group to open it. Finished in ' + fmtDuration(totalSec) + '.';
+  if (notes.length) sub += ' Notes: ' + notes.join(' ');
+  setPlainResult(main, sub);
+  store.set('lastPipeline', { domain: domain, time: new Date().toISOString(), seconds: Math.round(totalSec), summary: main, sub: sub });
+  logTermux('run-everything', domain, 'Pipeline finished in ' + fmtDuration(totalSec) + ' — ' + main);
+  renderResults();
+}
+/* ---------- overall pipeline progress ----------
+   One overall view for the whole pipeline: current step name in
+   plain English, elapsed time, and the overall estimate (the sum of
+   the steps' usual times — about 16 minutes with a normal crawl,
+   about 18 with headless). The per-step timer underneath is the
+   existing run timer, which names the step while the pipeline runs
+   (see updateRunTimer). If the pipeline goes past the usual total
+   time the bar stays full, the timer keeps ticking, and the note
+   says so plainly — it never hangs silently. */
+function setPipeVisible(show){
+  ['homePipeTimer','reconPipeTimer','homePipeBar','reconPipeBar','homePipeNote','reconPipeNote'].forEach(id => { const el = $(id); if (el) el.hidden = !show; });
+}
+function updatePipeTimer(){
+  if (!pipe) return;
+  const elapsed = (Date.now() - pipe.startedAt) / 1000;
+  const frac = Math.min(elapsed / pipe.totalSec, 1);
+  const over = elapsed > pipe.totalSec;
+  const step = pipe.steps[Math.min(pipe.idx, pipe.steps.length - 1)];
+  const text = 'Finding vulnerabilities — step ' + Math.min(pipe.idx + 1, pipe.steps.length) + ' of ' + pipe.steps.length + ': ' + step.name + ' · ' + fmtClock(elapsed) + ' elapsed · usually about ' + Math.round(pipe.totalSec / 60) + ' minutes in total.';
+  const note = over ? 'Taking longer than usual — still running. This can happen on slow sites; give it a bit more time.'
+    : frac >= 0.66 ? 'Almost through the usual time.'
+    : frac >= 0.33 ? 'About halfway through the usual time.'
+    : 'Just started — no more taps needed.';
+  ['homePipeTimer','reconPipeTimer'].forEach(id => { const el = $(id); if (el) el.textContent = text; });
+  ['homePipeBar','reconPipeBar'].forEach(id => { const el = $(id); if (el && el.firstElementChild) el.firstElementChild.style.width = Math.round(frac * 100) + '%'; });
+  ['homePipeNote','reconPipeNote'].forEach(id => { const el = $(id); if (el) el.textContent = note; });
+}
 /* ---------- update scanner checks: nuclei -update-templates ----------
    No target host — it only refreshes nuclei's own template library, so
    it needs no scope gate and no approved host. It still runs only in
@@ -1256,6 +1449,7 @@ function oneTapXss(){
    command in the dialog. */
 function runUpdateTemplates(){
   if (!IN_APP) { setPlainResult('This needs the app, not the website.', 'Install the QCS APK on your phone, then tap Update scanner checks there. The website cannot run Termux.'); return; }
+  if (pipe) { alert('The full check is still running — wait for it to finish, then update the scanner checks.'); return; }
   const cmd = termuxCmd('update-templates');
   if (!confirm('Run this in Termux?\n\n' + cmd + '\n\nThis only updates the scanner’s own checks. It does not touch any website.')) return;
   let r;
@@ -1408,6 +1602,7 @@ function interpretResult(res){
     if (techNames.length) { mergeInto(results.tech, techNames, 20); saveResults(); renderResults(); }
     const techNote = techNames.length ? ' ' + techSentence(techNames) : '';
     const hits = out.split('\n').filter(l => /^\[(critical|high|medium|low|info)\]/i.test(l.trim()));
+    lastScanHitCount = hits.length; // the pipeline summary counts scan hits as "things flagged"
     if (/403/.test(out)) { setPlainResult('Site is live but blocked us (403) — not a vulnerability.', 'Hyatt’s protection stopped the check. Don’t chase a 403.' + techNote); return; }
     if (hits.length) { setPlainResult('Found ' + hits.length + ' possible issue' + (hits.length > 1 ? 's' : '') + ' — check each one by hand.', hits.slice(0, 3).join('\n') + techNote); return; }
     setPlainResult('Nothing flagged by the quick check.', 'That is not proof there is nothing there — a scanner hit is only a lead, and a clean scan is not proof either. Check by hand before you call it done.' + techNote);
@@ -1704,6 +1899,7 @@ function logTermux(kind, domain, text){
 window.__qcsTermuxResult = function(res){
   try {
     const dur = runDurationSec();
+    const finishedRun = pendingRun; // capture before it is cleared — the pipeline advances on this run
     stopRunTimer();
     lastTermux = res; store.set('termuxLog', res);
     const out = (res.stdout || '') + (res.stderr ? '\n[stderr]\n' + res.stderr : '');
@@ -1715,6 +1911,15 @@ window.__qcsTermuxResult = function(res){
     if (dur != null && pendingRun) store.set('lastRunDuration', { kind: pendingRun.kind, domain: pendingRun.domain, seconds: Math.round(dur), time: new Date().toISOString() });
     renderLastRunLine();
     recordRun(res, pendingRun, dur); pendingRun = null;
+    // Pipeline advance: only a result that belongs to the pipeline's
+    // current step moves it on — a stray or recovered result never
+    // advances it, and a step's outcome (missing tool, empty result)
+    // is noted first so the final summary can say so plainly.
+    if (pipe && finishedRun && finishedRun.pipelineStep && pipe.steps[pipe.idx] && finishedRun.kind === pipe.steps[pipe.idx].kind) {
+      notePipeStep(finishedRun, res);
+      pipe.idx++;
+      sendPipeStep();
+    }
   } catch(e){}
 };
 function saveOutputAsEvidence(){
@@ -2270,6 +2475,11 @@ renderNotes(); renderTargets(); renderFindings(); renderChecks(); renderIdor();
 const _savedDraft = store.get('reportDraft', '');
 if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
 renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults();
+// v2.8.0: if a full "Find vulnerabilities" run finished before, show
+// its plain-English summary again — only when there are results to
+// back it up, so a fresh install never shows a stale summary.
+const _lastPipe = store.get('lastPipeline', null);
+if (_lastPipe && _lastPipe.summary && (results.subdomains.length || (results.hidden || []).length || results.secrets.length || (results.xss || []).length)) setPlainResult(_lastPipe.summary, _lastPipe.sub || '');
 recoverLastResult(); // Batch 2: show a finished run's saved result if the app was killed mid-run
 syncHomeTarget(); if (discoverDone) { showScanBtn(true); showCrawlBtn(true); showFfufBtn(true); showParamsBtn(true); }
 if (crawlDone) showJsFindBtn(true);
