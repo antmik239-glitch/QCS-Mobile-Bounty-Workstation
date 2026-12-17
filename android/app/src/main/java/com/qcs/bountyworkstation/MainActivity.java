@@ -415,7 +415,12 @@ public class MainActivity extends Activity {
                 // check and no approved-host check for this kind.
                 // Termux-installed + permission checks and the in-app
                 // confirm dialog still apply, same as every other run.
-                boolean noHost = "update-templates".equals(kind) || "fetch-program".equals(kind);
+                // fetch-program carries the program URL in `domain` — it must
+                // NOT be blanked, or buildScript's URL check always fails
+                // (v3.0.0 bug, fixed v3.0.1). buildScript validates the URL
+                // is https on bugcrowd.com / hackerone.com before any shell.
+                boolean fetchProgram = "fetch-program".equals(kind);
+                boolean noHost = "update-templates".equals(kind) || fetchProgram;
                 if (!noHost) {
                     if (!scopeVerified) {
                         return denied(res, "Scope is NOT verified. Read the HackerOne "
@@ -440,6 +445,8 @@ public class MainActivity extends Activity {
                         return denied(res, "Hostname is not on your approved list: " + domain
                                 + ". Add only exact hostnames from the official policy.");
                     }
+                } else if (fetchProgram) {
+                    domain = domain == null ? "" : domain.trim();
                 } else {
                     domain = "";
                 }

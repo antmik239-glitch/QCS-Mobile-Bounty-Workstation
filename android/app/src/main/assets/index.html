@@ -225,6 +225,18 @@
   .live-step .cmdline { font-size:12px; color:#555; margin-top:4px; word-break:break-word; }
   .live-log { margin-top:14px; background:#111; color:#eee; border-radius:12px; padding:14px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; line-height:1.65; white-space:pre-wrap; word-break:break-word; max-height:320px; overflow-y:auto; }
   .live-log .demo-tag { color:#f5c542; }
+
+  /* ---------- DO THIS NEXT steps + deletable logs (v3.1.0) ---------- */
+  .steps { margin:14px 0; text-align:left; }
+  .steps-h { font-weight:800; color:#111; font-size:16px; margin:0 0 8px; }
+  .step { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:12px; margin:6px 0; font-size:14.5px; line-height:1.5; color:#333; background:rgba(255,255,255,.55); }
+  .step .n { flex:0 0 auto; width:26px; height:26px; border-radius:50%; background:#ddd; color:#111; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .step.done { opacity:.55; }
+  .step.done .n { background:#111; color:#fff; }
+  .step.now { background:#111; color:#fff; font-size:16px; font-weight:700; box-shadow:0 6px 18px rgba(0,0,0,.25); }
+  .step.now .n { background:#f5c542; color:#111; width:30px; height:30px; font-size:16px; }
+  .step.now .do { display:block; font-size:12px; font-weight:800; letter-spacing:.12em; color:#f5c542; }
+  .del-log { float:right; background:#111; color:#fff; border:0; border-radius:8px; padding:6px 10px; font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; margin-left:10px; }
   nav button.on::after { content:''; width:5px; height:5px; border-radius:50%; background:#111111; margin-top:1px; }
 </style>
 </head>
@@ -239,9 +251,9 @@
   <section class="view home active legible" id="view-home">
     <div class="wrap">
       <div class="eyebrow">Current bounty</div>
-      <div class="notes-title">Unity</div>
-      <p class="notes-sub">Bugcrowd program — notes for this bounty, nothing else.</p>
-      <p class="target-line">Target: <b id="homeTarget">id.unity.com</b></p>
+      <div class="notes-title" id="homeBountyName">No bounty set up yet</div>
+      <p class="notes-sub">Paste a program link in Program to set one up. Follow DO THIS NEXT below.</p>
+      <p class="target-line">Target: <b id="homeTarget">none yet</b></p>
       <button class="bigbtn" id="btnRunAll" onclick="runEverything()">Find vulnerabilities</button>
       <button class="bigbtn" id="btnRunCheck" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
@@ -261,6 +273,7 @@
       <div class="run-bar" id="homePipeBar" hidden><i></i></div>
       <p class="run-bar-note" id="homePipeNote" hidden></p>
       <span class="linklike" id="homeGateFix" onclick="fixGate()" hidden>Fix this — I checked the policy, this host is in scope</span>
+      <div id="stepsBox"></div>
       <div id="blockersBox" style="margin-top:14px"></div>
       <span class="linklike" onclick="go('live')">See what's running — live log</span>
       <ul class="note-list" id="noteList"></ul>
@@ -275,7 +288,8 @@
       <h1 class="ptitle">Recon</h1>
       <p class="psub">Automated recon, manual investigation. A scanner hit is only a lead — never a confirmed finding.</p>
       <p class="psub" id="termuxState">Termux: checking…</p>
-      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="id.unity.com" onchange="syncHomeTarget()"></div>
+      <div id="stepsBoxRecon"></div>
+      <div class="field"><label>Domain — exact hostname only</label><input type="text" id="reconDomain" value="" placeholder="api.example.com — one approved host" onchange="syncHomeTarget()"></div>
       <p class="psub" id="scopeGate"></p>
       <button class="bigbtn" id="btnRunCheck2" onclick="oneTapCheck()">Run check</button>
       <button class="bigbtn secondary" id="btnScan2" onclick="oneTapScan()" hidden>Check for vulnerabilities</button>
@@ -330,7 +344,6 @@
           <p class="res-head" onclick="toggleResGroup('resGroupXss')">Possible XSS (<span id="resCountXss">0</span>)</p>
           <ul class="res-list" id="resListXss"><li class="res-empty">Nothing yet — tap Check for XSS after Crawl site and Find hidden parameters.</li></ul>
         </div>
-        <span class="linklike" onclick="go('idor')">Test for IDOR — check whether one account can see another account’s data</span>
       </div>
       <p class="run-timer" id="reconTimer" hidden></p>
       <div class="run-bar" id="reconBar" hidden><i></i></div>
@@ -344,7 +357,7 @@
       <span class="linklike" onclick="runUpdateTemplates()">Update scanner checks</span>
       <p class="foot-note">Run log — full output comes back here (Termux truncates it at 100KB; full results stay in Termux, under recon_&lt;domain&gt;/)</p>
       <pre id="runLog" class="mono" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px"></pre>
-      <span class="linklike" onclick="saveOutputAsEvidence()">Save last output as evidence</span>
+      <span class="linklike" onclick="deleteRunLog()">Delete run log</span>
       <p class="last-run-line" id="lastRunLine"></p>
       <p class="explain-h">Run history</p>
       <ul class="plain" id="runHistoryList"></ul>
@@ -366,11 +379,12 @@
     <div class="wrap">
       <h1 class="ptitle">Program Intel</h1>
       <p class="psub">Paste a Bugcrowd or HackerOne program link — or paste the program text (the reliable way: these sites block direct reads, so the link fetch often comes back empty and the app will tell you to paste instead). The app sifts it the way a hunter does: what is in scope, what pays, what is excluded, what to do first, and what is in your way. A scan hit alone is never a report.</p>
-      <div class="field"><label>Program link — Bugcrowd or HackerOne</label><input type="text" id="programUrl" placeholder="https://bugcrowd.com/engagements/unity"></div>
+      <div class="field"><label>Program link — Bugcrowd or HackerOne</label><input type="text" id="programUrl" placeholder="https://bugcrowd.com/engagements/program-name"></div>
       <div class="field"><label>Or paste the program text here</label><textarea id="programText" rows="6" placeholder="Open the program page, copy the targets / scope / rewards / exclusions text, paste it here."></textarea></div>
       <span class="linklike" onclick="siftProgram()">Sift this program</span>
       <span class="linklike" onclick="clearProgram()" style="margin-left:18px">Clear</span>
       <p class="psub" id="programStatus"></p>
+      <div id="stepsBoxProgram"></div>
       <div id="programOut"></div>
     </div>
   </section>
@@ -380,96 +394,14 @@
     <div class="wrap">
       <h1 class="ptitle">Targets</h1>
       <p class="psub">Only assets confirmed by the current official program policy go in approved. Discovery alone never authorizes testing.</p>
+      <div id="stepsBoxTargets"></div>
       <ul class="plain" id="targetList"></ul>
       <span class="linklike" onclick="addTarget()">+ Add target</span>
-      <p class="psub">Unity — Bugcrowd, verified Dec 10, 2026 from bugcrowd.com/engagements/unity. 7 scannable hosts (the 2 download pages are paths on unity.com / unity3d.com, not hosts — those whole domains are NOT approved). Payouts $100–$3,000. Subdomain takeovers and automated tool reports are excluded — a scan hit alone is not a report, prove it by hand. Self-register with a @bugcrowdninja.com email.</p>
-      <span class="linklike" onclick="addUnityHosts()">+ Add Unity's 7 in-scope hosts to Approved hosts</span>
       <p class="foot-note">Approved hosts — your approved_hosts.txt. Exact hostnames only, from the official policy. Nothing runs unless the domain is on this list and scope is marked verified.</p>
       <ul class="plain" id="approvedList"></ul>
-      <div class="field"><label>Add approved host</label><input type="text" id="approvedInput" placeholder="id.unity.com"></div>
+      <div class="field"><label>Add approved host</label><input type="text" id="approvedInput" placeholder="api.example.com"></div>
       <span class="linklike" onclick="addApproved()">+ Add approved host</span>
       <p class="foot-note">scope.txt — rules copied from the official policy.<br>discovered.txt — hostnames found, not authorized.<br>approved.txt — exact hostnames you verified, fail-closed.</p>
-    </div>
-  </section>
-
-  <!-- FINDINGS -->
-  <section class="view legible" id="view-findings">
-    <div class="wrap">
-      <h1 class="ptitle">Findings</h1>
-      <p class="psub">Severity and bounty eligibility are separate. A serious issue can still be out of scope or ineligible for payment.</p>
-      <div class="field"><label>Title</label><input type="text" id="fTitle" placeholder="e.g. Stored XSS in search"></div>
-      <div class="field"><label>Asset</label><input type="text" id="fAsset" placeholder="exact hostname"></div>
-      <span class="linklike" onclick="addFinding()">+ Add finding</span>
-      <ul class="plain" id="findingList" style="margin-top:22px"></ul>
-      <p class="foot-note">Tap a finding to see what it means, in plain English.</p>
-      <span class="linklike" onclick="go('idor')">Test for IDOR — walkthrough for checking whether one account can see another’s data</span>
-      <div id="findingExplain" hidden>
-        <p class="plain-result" id="explainTitle"></p>
-        <p class="plain-result-sub" id="explainAsset"></p>
-        <p class="explain-h">What it means</p>
-        <p class="psub" id="explainMeans"></p>
-        <p class="explain-h">Real, or a false positive?</p>
-        <p class="psub" id="explainReal"></p>
-        <p class="explain-h">Check next</p>
-        <ul class="plain" id="explainNext"></ul>
-        <p class="explain-h">The five qualification checks</p>
-        <ul class="plain" id="explainChecks"></ul>
-        <span class="linklike" onclick="useFindingInReport()">Use in report</span>
-        <span class="linklike" style="margin-left:18px" id="explainIdorLink" onclick="go('idor')" hidden>Test for IDOR</span>
-        <span class="linklike" style="margin-left:18px" onclick="closeExplain()">Close</span>
-      </div>
-      <p class="foot-note">Qualify every lead on all five:</p>
-      <ul class="plain" id="checks"></ul>
-    </div>
-  </section>
-
-  <!-- TEST FOR IDOR (Batch 4) -->
-  <section class="view legible" id="view-idor">
-    <div class="wrap">
-      <h1 class="ptitle">Test for IDOR</h1>
-      <p class="psub">IDOR means the site lets you see or change another user’s stuff just by changing a number in the address — like opening user 124 when you are user 123. The site never checked that the data was yours. It is the most common beginner bug in 2026 reports, and the most realistic first bounty — because you check it by hand, with two test accounts, no scanner needed.</p>
-      <p class="psub">This check is done by hand in your browser. The app sends nothing and runs nothing for this — no Termux run, no payloads. Never use another real user’s account. Only your own two test accounts.</p>
-      <p class="psub" id="idorScopeNote"></p>
-      <p class="explain-h">How it works — five steps</p>
-      <ol class="steps">
-        <li><span class="num">1</span><b>Make two test accounts.</b> For Unity: self-register with a @bugcrowdninja.com email. For Confluence: two test accounts on your own test instance — never another real user’s account.</li>
-        <li><span class="num">2</span><b>Log in as Account A</b> and open something that belongs to A — a profile, an order, a booking, a file, an API object — and note the ID in the address or the API request.</li>
-        <li><span class="num">3</span><b>Log in as Account B, swap in A’s ID</b> — same page, same request, just A’s number instead of B’s — and see if the server serves A’s data.</li>
-        <li><span class="num">4</span><b>Check what changed:</b> can B read A’s data (read IDOR), change it, or delete it (changing or deleting is the higher-value case)?</li>
-        <li><span class="num">5</span><b>If yes: save it as a finding</b> below, with the exact steps, the two IDs, and screenshots — the finding explainer already explains what it means, and Reports can use it.</li>
-      </ol>
-      <p class="explain-h">Dead ends — not bugs</p>
-      <p class="psub">If B gets “not allowed”, a 403, or only sees B’s own data — that is <b>NOT a bug</b>. The site checked, and the check works. Note it below and move on. What to try next: a different object type (profile, then order, then file), a different endpoint, or the API instead of the web page — check the API route list from the crawl (Recon → API routes).</p>
-      <p class="psub">If the ID is a random long token — a UUID, a long string of letters and numbers with dashes, like 550e8400-e29b-41d4-a716-446655440000 — that you cannot guess, that is usually safe. The site is not using a simple number you can change. Move on to a different object.</p>
-      <p class="explain-h">Checklist — tap each row to change it</p>
-      <p class="psub">Pick the target, then tap each object you try. It cycles: not tried yet → tried, blocked (not a bug) → found it, B saw A’s data. Your ticks save on the phone.</p>
-      <p class="psub" id="idorTargetPicker"></p>
-      <ul class="plain" id="idorChecklist"></ul>
-      <div id="idorSaveForm" hidden>
-        <p class="explain-h">Save it as a finding</p>
-        <p class="psub">Fill in the exact IDs — a finding without them is not provable.</p>
-        <div class="field"><label>Object — what B opened</label><input type="text" id="idorObject" placeholder="e.g. Profile"></div>
-        <div class="field"><label>Account A’s ID</label><input type="text" id="idorIdA" placeholder="e.g. user 123 / order 456"></div>
-        <div class="field"><label>Account B’s ID</label><input type="text" id="idorIdB" placeholder="e.g. user 124 / order 457"></div>
-        <p class="explain-h">What could B do?</p>
-        <ul class="plain" id="idorImpactList"></ul>
-        <div class="field"><label>Steps + evidence</label><textarea id="idorSteps" placeholder="Steps to reproduce&#10;1. &#10;2. &#10;&#10;Evidence&#10;[screenshots — add them to the report]"></textarea></div>
-        <button class="bigbtn" onclick="saveIdorFinding()">Save as finding</button>
-        <p class="foot-note" id="idorSaveMsg"></p>
-      </div>
-      <p class="foot-note">Stop as soon as B sees A’s data. Do not read it, change it, or share it — one screenshot of the page is enough proof. A scanner hit is only a lead; this one you prove by hand.</p>
-    </div>
-  </section>
-
-  <!-- REPORTS -->
-  <section class="view legible" id="view-reports">
-    <div class="wrap">
-      <h1 class="ptitle">Reports</h1>
-      <p class="psub">Draft it here. You decide whether and when to submit it — this app never submits anything.</p>
-      <div class="field"><label>Draft</label><textarea id="reportDraft" placeholder="Title&#10;&#10;Summary&#10;&#10;Steps to reproduce&#10;1. &#10;2. &#10;&#10;Impact&#10;&#10;Evidence"></textarea></div>
-      <span class="linklike" onclick="copyReport()">Copy report</span>
-      <span class="linklike" style="margin-left:18px" onclick="fillReport()">Use first finding</span>
-      <p class="foot-note" id="copyMsg"></p>
     </div>
   </section>
 
@@ -477,6 +409,13 @@
   <section class="view legible" id="view-tools">
     <div class="wrap">
       <h1 class="ptitle">Tools</h1>
+      <p class="explain-h">Termux setup — one time</p>
+      <p class="psub" id="termuxSetup">Termux connection — checking…</p>
+      <span class="linklike" onclick="renderTermuxStatus()">Check Termux setup</span><br>
+      <span class="linklike" onclick="grantTermux()">Grant Termux permission</span><br>
+      <span class="linklike" onclick="openTermuxApp()">Open Termux</span>
+      <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
+      <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux 0.109 or newer is needed to get results back into the app.</p>
       <p class="psub">Confirmed in Termux. Nothing here installs or runs on its own.</p>
       <ul class="plain" id="toolList"></ul>
       <p class="psub">Scanner checks — nuclei’s template library. Update it every so often so scans use the newest checks. This touches no website, so it needs no approved host — it still runs only in the APK, and still asks you to confirm the exact command first.</p>
@@ -499,7 +438,7 @@ ls -l ~/go/bin/katana ~/go/bin/gau</pre>
       <span class="linklike" onclick="copyCrawlInstall()">Copy install block</span>
       <p class="foot-note" id="crawlInstallMsg"></p>
       <p class="psub">The crawl now also checks robots.txt and sitemap.xml and parses JavaScript deeply (katana’s own -kf all and -jsl — built into katana, nothing extra to install), and it stops after about 5 minutes so a crawl stuck on a site that blocks it ends with a message instead of hanging.</p>
-      <p class="psub">Headless crawl (optional, off by default) — katana drives a real Chrome browser, so it sees pages on JavaScript-heavy sites (Unity store, Confluence) that a plain crawl misses. It needs Chrome in Termux first: <span class="mono">pkg install chromium</span>. Turn it on with the checkbox under Crawl site in Recon. Headless needs Chrome and may be too heavy / may not work on your phone — try it, and if it fails, turn it off and use the normal crawl. If headless fails, the app falls back to the normal crawl on its own and says so.</p>
+      <p class="psub">Headless crawl (optional, off by default) — katana drives a real Chrome browser, so it sees pages on JavaScript-heavy sites that a plain crawl misses. It needs Chrome in Termux first: <span class="mono">pkg install chromium</span>. Turn it on with the checkbox under Crawl site in Recon. Headless needs Chrome and may be too heavy / may not work on your phone — try it, and if it fails, turn it off and use the normal crawl. If headless fails, the app falls back to the normal crawl on its own and says so.</p>
       <p class="psub">GraphQL — a later item, not a button yet: if a target turns out to run GraphQL, graphw00f (finds out if a site runs GraphQL and how it is set up) and clairvoyance (reads a GraphQL schema) are the tools for it. Nothing to install for them now.</p>
       <p class="psub">Real JavaScript analysis — install jsluice in Termux first (paste this whole block into Termux). jsluice (BishopFox) reads the actual JavaScript — not just text — so it finds endpoints built while the app runs (string concatenation, fetch() calls, query and body parameters) that a plain text search misses, plus secrets with the code around them. If jsluice is not installed, Check JavaScript for secrets still works — it just uses the built-in pattern check and says so plainly.</p>
       <pre class="mono" id="jsluiceInstall" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin-top:8px">pkg install -y golang git
@@ -604,7 +543,7 @@ virustotal:
   - YOUR_VIRUSTOTAL_KEY
 EOF
 chmod 600 ~/.config/subfinder/provider-config.yaml
-subfinder -d id.unity.com -all -silent | head</pre>
+subfinder -d example.com -all -silent | head</pre>
       <span class="linklike" onclick="copySubfinderKeys()">Copy setup block</span>
       <p class="foot-note" id="subfinderKeysMsg"></p>
       <p class="foot-note">Keep this file private — it holds your keys. Never share it, screenshot it, or paste it anywhere else. If a key stops working, get a fresh one from that site and replace just that line.</p>
@@ -620,39 +559,11 @@ subfinder -d id.unity.com -all -silent | head</pre>
       <p class="psub" id="liveStatus">Nothing running right now.</p>
       <p class="psub">This is the real log. When you tap <b>Find vulnerabilities</b>, each step shows here as it runs — the exact command, how long it's been going, and what it's printing. No more black box. In the APK, Termux only sends the output back when a step finishes, so lines appear in bursts, not letter by letter — that's a Termux limit, not the app hiding anything.</p>
       <ul class="plain" id="liveSteps"></ul>
-      <div class="live-log" id="liveLog">No run yet. Tap Find vulnerabilities, or play the demo below to see what this screen looks like during a run.</div>
-      <button class="bigbtn" id="btnDemoLive" onclick="playLiveDemo()">Play demo run — see what it looks like</button>
-      <button class="bigbtn secondary" id="btnStopLive" onclick="stopLiveDemo()" hidden>Stop demo</button>
-      <p class="foot-note" id="liveDemoNote" hidden>DEMO — this is a mock run, not a real scan. It replays what a real run looks like, line by line, so you can see each step and tell me what to fix or add. Nothing is sent to any site.</p>
+      <div class="live-log" id="liveLog">No run yet. Tap Find vulnerabilities on Home — each step shows here as it runs.</div>
       <span class="linklike" onclick="clearLiveLog()">Clear log</span>
-      <p class="foot-note">Tell me what you want changed here — a step you don't need, a line you want explained, a number you want shown. That note goes to me, Cosmo, and I'll change the app.</p>
-      <div class="field"><label>What to fix or add in this view</label><textarea id="liveFeedback" placeholder="e.g. show the exact file each step saves, or stop after crawl"></textarea></div>
-      <span class="linklike" onclick="saveLiveFeedback()">Save that note</span>
-      <p class="foot-note" id="liveFeedbackMsg"></p>
     </div>
   </section>
 
-  <!-- SETTINGS -->
-  <section class="view legible" id="view-settings">
-    <div class="wrap">
-      <h1 class="ptitle">Settings</h1>
-      <p class="psub">Strictly verified program scope only. Authorized, non-destructive, rate-limited testing — within the current program's rules.</p>
-      <ul class="plain">
-        <li>Scope policy — verified scope only, fail-closed</li>
-        <li>Never promise a payout</li>
-        <li>No report is submitted without your approval</li>
-        <li>Do not treat discovery as permission to test</li>
-      </ul>
-      <p class="psub" id="termuxSetup">Termux connection — checking…</p>
-      <span class="linklike" onclick="renderTermuxStatus()">Check Termux setup</span><br>
-      <span class="linklike" onclick="grantTermux()">Grant Termux permission</span><br>
-      <span class="linklike" onclick="openTermuxApp()">Open Termux</span>
-      <p class="psub">One-time setup, in Termux itself:<br><code>echo 'allow-external-apps=true' &gt;&gt; ~/.termux/termux.properties</code><br><code>termux-reload-settings</code></p>
-      <p class="psub">Then grant the permission: Settings &gt; Apps &gt; QCS &gt; Permissions &gt; Additional permissions &gt; “Run commands in Termux environment”. Termux:API is not needed for this — the command runner lives in Termux itself. Termux 0.109 or newer is needed to get results back into the app.</p>
-      <span class="linklike" onclick="clearData()">Clear saved notes &amp; findings</span>
-      <p class="foot-note">QCS Mobile Bounty Workstation v3.0.0<br>Research · Validate · Report</p>
-    </div>
-  </section>
 </div>
 
 <nav id="nav">
@@ -660,11 +571,8 @@ subfinder -d id.unity.com -all -silent | head</pre>
   <button data-tab="recon" onclick="go('recon')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Recon</button>
   <button data-tab="program" onclick="go('program')"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg>Program</button>
   <button data-tab="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="#555"/></svg>Targets</button>
-  <button data-tab="findings" onclick="go('findings')"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4.5" ry="5.5"/><circle cx="12" cy="7.5" r="2.4"/><path d="M7.5 11L4 9M7.5 14H3.5M7.5 17l-3.5 2M16.5 11l3.5-2M16.5 14h3.5M16.5 17l3.5 2M12 5.2V3"/></svg>Findings</button>
-  <button data-tab="reports" onclick="go('reports')"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg>Reports</button>
   <button data-tab="tools" onclick="go('tools')"><svg viewBox="0 0 24 24"><path d="M14 7a4 4 0 0 1 5.6-3.7l-3 3 1.4 1.4 3-3A4 4 0 0 1 17 10.5L8.5 19H5v-3.5z"/></svg>Tools</button>
   <button data-tab="live" onclick="go('live')"><svg viewBox="0 0 24 24"><path d="M4 17l4-6 4 3 4-8 4 5"/></svg>Live</button>
-  <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</button>
 </nav>
 
 <script>
@@ -673,26 +581,20 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('qcs:'+k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
   set(k, v) { try { localStorage.setItem('qcs:'+k, JSON.stringify(v)); } catch(e){} }
 };
-let notes = store.get('notes', [
-  { t:'Scope NOT verified — check the HackerOne policy first.', scope:true },
-  { t:'Review the program rules and exact in-scope hostnames.', scope:false },
-  { t:'Run ./recon.sh discover id.unity.com only after scope is verified.', scope:false }
-]);
-let targets = store.get('targets', [{ n:'Unity — Bugcrowd', s:'Scope verified Dec 10, 2026 — 7 hosts, $100–$3,000, no subdomain takeovers, no automated tool reports' }]);
-/* Unity — Bugcrowd, verified Dec 10, 2026 from the official page.
-   Only the 7 hostnames are scannable. The 2 download entries are
-   paths (unity3d.com/get-unity/download/archive, unity.com/download)
-   — approving unity.com / unity3d.com wholesale would authorise a
-   whole domain that is NOT in scope, so they are never added here. */
-const UNITY_HOSTS = ['id.unity.com','api.unity.com','cloud.unity.com','store.unity.com','pay.unity.com','player-login.unity.com','services.unity.com'];
-function addUnityHosts(){
-  if (!scopeVerified) { alert('Mark scope verified first — read the program policy, then tap "I checked the policy — mark scope verified" in Recon.'); return; }
-  if (!confirm('Add Unity\'s 7 in-scope hosts to Approved hosts?\n\n' + UNITY_HOSTS.join('\n') + '\n\nOnly these 7 exact hostnames. No wildcard, no unity.com, no unity3d.com. Nothing runs on a host until it is on this list.')) return;
-  let added = 0;
-  UNITY_HOSTS.forEach(h => { if (!approvedHosts.includes(h)) { approvedHosts.push(h); added++; } });
-  store.set('approvedHosts', approvedHosts); renderApproved();
-  alert(added ? 'Added ' + added + ' Unity host' + (added > 1 ? 's' : '') + ' to Approved hosts. Set the domain in Recon to the one host you are working on — one host at a time.' : 'All 7 Unity hosts are already on your Approved hosts list.');
+
+/* v3.1.0 bones build: one-time wipe of old companies/demo data so the
+   app opens clean. Runs once, then never touches saved data again. */
+if (!store.get('bonesResetV31', false)) {
+  ['notes','targets','findings','checks','idorChecks','reportDraft','approvedHosts','scopeVerified','programIntel','runHistory','termuxLog','lastRunDuration','lastPipeline','liveFeedback'].forEach(k => { try { localStorage.removeItem('qcs:'+k); } catch(e){} });
+  store.set('bonesResetV31', true);
+  location.reload();
 }
+let notes = store.get('notes', [
+  { t:'1. Paste the program link in Program and sift it.', scope:false },
+  { t:'2. Add the in-scope hosts in Targets. Mark scope verified.', scope:false },
+  { t:'3. Pick ONE host in Recon, then tap Find vulnerabilities.', scope:false }
+]);
+let targets = store.get('targets', []);
 let findings = store.get('findings', []);
 let approvedHosts = store.get('approvedHosts', []);
 let scopeVerified = store.get('scopeVerified', false);
@@ -731,8 +633,8 @@ function mergeInto(list, items, max){
 /* ---------- exact-host helpers (v2.1.1) ----------
    Defense in depth for the page layer: the shell templates already
    pin katana (-fs fqdn) and filter gau/jsfind to the exact host, but
-   the page must not trust that — a sibling subdomain (api.unity.com),
-   a lookalike (id.unity.com.evil.com) or a third-party URL must never
+   the page must not trust that — a sibling subdomain (api.example.com),
+   a lookalike (id.example.com.evil.com) or a third-party URL must never
    land in Results as if it belonged to the run's host. Exact host only:
    no suffix match, no substring match. */
 function urlHost(u){
@@ -945,117 +847,6 @@ function checkSecretLive(i){
   logTermux('verify-secret', domain, 'Sent to Termux (id ' + r.executionId + ') — output returns here when it finishes.');
 }
 
-/* ---------- IDOR / BOLA testing helper (Batch 4) ----------
-   A manual walkthrough only — no Termux run, no payloads sent by the
-   app, nothing automated. Ant checks by hand in his browser with two
-   of his own test accounts, ticks off what he tried, and saves a
-   positive check as a finding with the exact steps and the two IDs.
-   State lives in its own localStorage key (qcs:idorChecks) so no
-   existing saved data is touched. Checklist rows cycle: 0 not tried
-   → 1 tried, blocked (not a bug) → 2 found it, B saw A's data. */
-const IDOR_TARGETS = {
-  unity: { label: 'Unity', asset: 'services.unity.com',
-    scope: 'Unity scope: 9 exact hosts only — id, api, cloud, store, pay, player-login and services.unity.com, plus the Unity Editor LTS archive and the Unity Hub download. No wildcard. Subdomain takeovers and automated-tool reports are excluded — manual checking is the whole game.' },
-  confluence: { label: 'Confluence', asset: 'your Confluence test instance',
-    scope: 'Confluence scope: this only works on your own test instance. Make your own test instance first, and test the macros there by hand — never on a real company’s Confluence.' }
-};
-const IDOR_OBJECTS = [
-  { k: 'profile', label: 'Profile' },
-  { k: 'order', label: 'Order or booking' },
-  { k: 'file', label: 'File or download' },
-  { k: 'api', label: 'API object (from the crawl)' },
-  { k: 'message', label: 'Message or comment' },
-  { k: 'other', label: 'Other object' }
-];
-const IDOR_STATES = ['Not tried yet', 'Tried — blocked (not a bug)', 'Found it — B saw A’s data'];
-const IDOR_IMPACTS = [
-  { k: 'read', label: 'Read — B could see A’s data' },
-  { k: 'change', label: 'Change — B could change A’s data (higher value)' },
-  { k: 'delete', label: 'Delete — B could delete A’s data (higher value)' }
-];
-let idor = store.get('idorChecks', { target: 'unity', checks: { unity: {}, confluence: {} }, impact: 'read' });
-if (!idor.checks) idor.checks = { unity: {}, confluence: {} };
-if (!idor.checks.unity) idor.checks.unity = {};
-if (!idor.checks.confluence) idor.checks.confluence = {};
-if (!IDOR_TARGETS[idor.target]) idor.target = 'unity';
-if (!idor.impact) idor.impact = 'read';
-function idorChecksFor(t){ if (!idor.checks[t]) idor.checks[t] = {}; return idor.checks[t]; }
-function idorState(k){ return idorChecksFor(idor.target)[k] || 0; }
-function idorFoundObjects(){ return IDOR_OBJECTS.filter(o => idorState(o.k) === 2); }
-function setIdorTarget(t){
-  if (!IDOR_TARGETS[t]) return;
-  idor.target = t; store.set('idorChecks', idor); renderIdor();
-}
-function cycleIdor(k){
-  const c = idorChecksFor(idor.target);
-  c[k] = ((c[k] || 0) + 1) % 3;
-  store.set('idorChecks', idor); renderIdor();
-}
-function setIdorImpact(k){
-  idor.impact = k; store.set('idorChecks', idor); renderIdorImpact();
-}
-function renderIdorImpact(){
-  const el = $('idorImpactList'); if (!el) return;
-  el.innerHTML = IDOR_IMPACTS.map(im =>
-    '<li class="check ' + (idor.impact === im.k ? 'done' : '') + '" onclick="setIdorImpact(\'' + im.k + '\')">' + im.label + '</li>').join('');
-}
-function idorStepsTemplate(objLabel){
-  const t = IDOR_TARGETS[idor.target];
-  return 'Steps to reproduce:\n'
-    + '1. Made two test accounts (A and B) on ' + t.label + '.\n'
-    + '2. Logged in as Account A, opened A’s ' + objLabel.toLowerCase() + ', noted the ID.\n'
-    + '3. Logged in as Account B, swapped in A’s ID in the same page/request.\n'
-    + '4. B saw A’s data (' + (IDOR_IMPACTS.filter(i => i.k === idor.impact)[0] || IDOR_IMPACTS[0]).label.toLowerCase() + ').\n\n'
-    + 'Evidence:\n[URL where it happened]\n[screenshots — add them to the report]\n[timestamp]\n\n'
-    + 'Note: stopped as soon as B saw A’s data. Did not read, change or share anyone else’s real data.';
-}
-function renderIdor(){
-  const note = $('idorScopeNote');
-  if (note) note.textContent = IDOR_TARGETS[idor.target].scope;
-  const picker = $('idorTargetPicker');
-  if (picker) picker.innerHTML = Object.keys(IDOR_TARGETS).map(t =>
-    '<span class="linklike" style="margin-top:6px;margin-right:18px;' + (idor.target === t ? 'border-bottom-width:2px;' : 'opacity:.55') + '" onclick="setIdorTarget(\'' + t + '\')">' + IDOR_TARGETS[t].label + '</span>').join('');
-  const list = $('idorChecklist');
-  if (list) list.innerHTML = IDOR_OBJECTS.map(o => {
-    const s = idorState(o.k);
-    return '<li class="check ' + (s === 2 ? 'done' : '') + '" onclick="cycleIdor(\'' + o.k + '\')"><b>' + o.label + '</b> — ' + IDOR_STATES[s] + '</li>';
-  }).join('');
-  renderIdorImpact();
-  const found = idorFoundObjects();
-  const form = $('idorSaveForm');
-  if (form) {
-    form.hidden = found.length === 0;
-    if (found.length) {
-      const objEl = $('idorObject');
-      if (objEl && !objEl.value) objEl.value = found[0].label;
-      const stepsEl = $('idorSteps');
-      if (stepsEl && !stepsEl.value) stepsEl.value = idorStepsTemplate(found[0].label);
-    }
-  }
-}
-function saveIdorFinding(){
-  const found = idorFoundObjects();
-  if (!found.length) { alert('Nothing to save yet — tick an object as “Found it” first.'); return; }
-  const objLabel = ($('idorObject').value || '').trim() || found[0].label;
-  const idA = ($('idorIdA').value || '').trim();
-  const idB = ($('idorIdB').value || '').trim();
-  if (!idA || !idB) { alert('Fill in both IDs first — the finding needs Account A’s ID and Account B’s ID, exactly as they appeared.'); return; }
-  const t = IDOR_TARGETS[idor.target];
-  const impact = (IDOR_IMPACTS.filter(i => i.k === idor.impact)[0] || IDOR_IMPACTS[0]).label;
-  const title = 'IDOR — B could ' + idor.impact + ' A’s ' + objLabel.toLowerCase() + ' (' + t.label + ')';
-  findings.push({ t: title, a: t.asset });
-  store.set('findings', findings);
-  const ev = store.get('evidence', {});
-  ev[findings.length - 1] = 'IDOR / broken access — ' + objLabel + ' on ' + t.label + ' (' + t.asset + ')\n'
-    + 'Account A’s ID: ' + idA + '\nAccount B’s ID: ' + idB + '\nWhat B could do: ' + impact + '\n\n'
-    + ($('idorSteps').value || idorStepsTemplate(objLabel));
-  store.set('evidence', ev);
-  renderFindings();
-  const msg = $('idorSaveMsg');
-  if (msg) msg.textContent = 'Saved as a finding. Open it in Findings to see what it means, or use it in a report.';
-  alert('Saved as a finding: ' + title + '\n\nOpen it in Findings to see what it means in plain English, or use it in a report. Add your screenshots to the report before you submit anything.');
-}
-
 /* ---------- run timer + estimate bar ----------
    Live elapsed timer, ticking every second, plus an estimate bar that
    fills toward the usual time for that run type. The bar is an
@@ -1163,7 +954,7 @@ function termuxCmd(kind, domain){
 }
 function currentDomain(){
   const el = $('reconDomain');
-  return el ? el.value.trim().toLowerCase() : 'id.unity.com';
+  return el ? el.value.trim().toLowerCase() : '';
 }
 function gateOk(domain){
   if (!scopeVerified) { alert('Scope is NOT verified. Read the program policy, add the exact host to Approved hosts in Targets, then mark scope verified.'); return false; }
@@ -1199,7 +990,7 @@ function runRecon(kind){ runInTermux(kind, currentDomain(), true); }
 function runTool(tool){ runInTermux(tool, currentDomain(), true); }
 
 /* ---------- one-tap flow ---------- */
-function syncHomeTarget(){ const el = $('homeTarget'); if (el) el.textContent = currentDomain(); }
+function syncHomeTarget(){ const el = $('homeTarget'); if (el) el.textContent = currentDomain() || 'none yet'; const prog = store.get('programIntel', null); const t = $('homeBountyName'); if (t) t.textContent = prog && prog.name ? prog.name : 'No bounty set up yet'; }
 function setPlainResult(main, sub){
   ['homeResult','plainResult','toolsResult'].forEach(id => { const el = $(id); if (el) el.textContent = main; });
   ['homeResultSub','plainResultSub','toolsResultSub'].forEach(id => { const el = $(id); if (el) el.textContent = sub || ''; });
@@ -1951,7 +1742,7 @@ function interpretResult(res){
   // wrong host.
   const domain = ((pendingRun && pendingRun.domain) || domainFromLabel(res) || currentDomain()).toLowerCase();
   // v2.9.1: pull hostnames out of ANY line, not just bare-host lines.
-  // Amass v5 prints graph edges — "id.unity.com (FQDN) --> cname_record
+  // Amass v5 prints graph edges — "api.example.com (FQDN) --> cname_record
   // --> example.edgekey.net (FQDN)" — so a whole-line match misses
   // every host it found (Dec 10: 3 subdomains in the output, counted 0).
   // Tokenise on anything that isn't a hostname character and keep tokens
@@ -1988,7 +1779,6 @@ const LIVE_STEPS = [
   { kind:'xss', name:'7. XSS — test parameters for XSS', expect:'about 2–3 min' }
 ];
 let liveState = {}; // kind -> 'waiting' | 'running' | 'done' | 'skipped'
-let liveDemoTimer = null;
 function liveReset(){
   liveState = {};
   LIVE_STEPS.forEach(s => liveState[s.kind] = 'waiting');
@@ -2011,61 +1801,6 @@ function liveAppend(line){
 }
 function liveStatus(text){ const el = $('liveStatus'); if (el) el.textContent = text; }
 function clearLiveLog(){ const el = $('liveLog'); if (el) el.textContent = 'Log cleared.'; liveReset(); liveStatus('Nothing running right now.'); }
-function saveLiveFeedback(){
-  const v = $('liveFeedback').value.trim();
-  if (!v) { alert('Write what you want fixed or added first.'); return; }
-  notes.push({ t:'LIVE VIEW — fix/add: ' + v, scope:false }); store.set('notes', notes); renderNotes();
-  $('liveFeedback').value = '';
-  const m = $('liveFeedbackMsg'); if (m) m.textContent = 'Saved — Cosmo will see this note in Home. Tell me in chat too and I will change it.';
-}
-function stopLiveDemo(){
-  if (liveDemoTimer) { clearInterval(liveDemoTimer); liveDemoTimer = null; }
-  const d = $('btnDemoLive'); if (d) d.hidden = false;
-  const s = $('btnStopLive'); if (s) s.hidden = true;
-  const n = $('liveDemoNote'); if (n) n.hidden = true;
-  liveStatus('Demo stopped.');
-}
-function playLiveDemo(){
-  stopLiveDemo();
-  liveReset();
-  const el = $('liveLog'); if (el) el.textContent = '';
-  const n = $('liveDemoNote'); if (n) n.hidden = false;
-  const d = $('btnDemoLive'); if (d) d.hidden = true;
-  const s = $('btnStopLive'); if (s) s.hidden = false;
-  liveStatus('DEMO — mock run playing. Not a real scan, nothing sent to any site.');
-  const lines = [
-    ['discover','running','$ ./recon.sh discover id.unity.com'],
-    ['discover',null,'subfinder: checking public sources…'],
-    ['discover',null,'subfinder: found id.unity.com'],
-    ['discover',null,'amass: checking more sources… (slow, up to 3 min)'],
-    ['discover',null,'dnsx: kept only hosts that actually resolve — 4 live'],
-    ['discover','done','✓ Discover done — 1 live host. Saved to recon_id.unity.com/subdomains.txt'],
-    ['crawl','running','$ katana -u https://id.unity.com -d 3 -jc'],
-    ['crawl',null,'katana: following links… 12 pages, 8 JavaScript files'],
-    ['crawl',null,'gau: + 23 old URLs from web archives'],
-    ['crawl','done','✓ Crawl done — 35 URLs, 8 JS files. Saved to crawl_id.unity.com/'],
-    ['ffuf','running','$ ffuf -u https://id.unity.com/FUZZ -w common-paths.txt -rate 10'],
-    ['ffuf','done','✓ Hidden pages done — 2 found: /api/v2, /login'],
-    ['params','running','$ ParamSpider + Arjun — mining archives, then testing the site'],
-    ['params','done','✓ Hidden parameters done — 3 found: ?id=, ?search=, ?lang='],
-    ['jsfind','running','$ jsluice — reading the real JavaScript'],
-    ['jsfind',null,'jsluice: 14 endpoints built while the app runs, 1 possible secret'],
-    ['jsfind','done','✓ JavaScript done — 14 endpoints, 1 possible secret (check it by hand)'],
-    ['scan','running','$ httpx + nuclei — live check + known-bug check'],
-    ['scan',null,'httpx: 403 — site blocked the check, not a bug'],
-    ['scan','done','✓ Scan done — 0 confirmed, 1 blocked (403)'],
-    ['xss','running','$ dalfox — testing ?search= for XSS'],
-    ['xss','done','✓ XSS done — 0 found.'],
-    [null,null,'— DEMO finished. A real run looks like this, step by step. Tell me what to fix or add. —']
-  ];
-  let i = 0;
-  liveDemoTimer = setInterval(() => {
-    if (i >= lines.length) { stopLiveDemo(); liveStatus('DEMO finished — mock run only. Tell me what to fix or add.'); return; }
-    const [kind, st, text] = lines[i++];
-    if (kind && st) liveSetStep(kind, st);
-    if (text) liveAppend(text);
-  }, 900);
-}
 function logTermux(kind, domain, text){
   const line = '[' + new Date().toLocaleTimeString() + '] ' + kind + ' ' + domain + ' — ' + text + '\n';
   const el = $('runLog'); if (el) el.textContent = (el.textContent || '') + line;
@@ -2342,7 +2077,7 @@ function renderRunHistory(){
     const whenStr = isNaN(when) ? e.time : when.toLocaleString();
     const counts = countsText(e.counts);
     const dur = e.durationSec != null ? ' · ' + fmtDuration(e.durationSec) : '';
-    return '<li onclick="showRunDetail(' + i + ')" style="cursor:pointer"><b>' + esc(runKindLabel(e.kind)) + '</b>' + (e.domain ? ' — ' + esc(e.domain) : '') + '<br><span style="color:#555">' + esc(whenStr) + (counts ? ' · ' + esc(counts) : '') + dur + '</span></li>';
+    return '<li onclick="showRunDetail(' + i + ')" style="cursor:pointer"><button class="del-log" onclick="event.stopPropagation();deleteRunEntry(' + i + ')">Delete</button><b>' + esc(runKindLabel(e.kind)) + '</b>' + (e.domain ? ' — ' + esc(e.domain) : '') + '<br><span style="color:#555">' + esc(whenStr) + (counts ? ' · ' + esc(counts) : '') + dur + '</span></li>';
   }).join('');
 }
 function showRunDetail(i){
@@ -2364,6 +2099,19 @@ function clearRunHistory(){
   if (!confirm('Clear all run history? This only clears past runs — notes, targets and findings stay.')) return;
   try { localStorage.removeItem('qcs:' + RUN_HISTORY_KEY); } catch(e){}
   closeRunDetail(); renderRunHistory();
+}
+function deleteRunEntry(i){
+  const h = getRunHistory(); const e = h[i]; if (!e) return;
+  if (!confirm('Delete this log?\n\n' + runKindLabel(e.kind) + (e.domain ? ' — ' + e.domain : '') + '\n' + new Date(e.time).toLocaleString() + '\n\nOnly this one log goes. Everything else stays.')) return;
+  h.splice(i, 1);
+  store.set(RUN_HISTORY_KEY, h);
+  closeRunDetail(); renderRunHistory();
+}
+function deleteRunLog(){
+  const el = $('runLog');
+  if (!el || !(el.textContent || '').trim()) { alert('Run log is already empty.'); return; }
+  if (!confirm('Delete the run log text on this page?\n\nFull results stay in Termux under recon_<domain>/. Run history below is separate — delete those one by one.')) return;
+  el.textContent = '';
 }
 
 /* ---------- draggable oval nav bar (position persists) ---------- */
@@ -2478,7 +2226,30 @@ function computeBlockers(){
   if (!prog) b.push('No program sifted yet — paste a Bugcrowd or HackerOne link in Program and tap “Sift this program”.');
   return b;
 }
+
+/* ---------- DO THIS NEXT: the steps Ant does, in order, current one loud ---------- */
+function renderSteps(){
+  const prog = store.get('programIntel', null);
+  const d = currentDomain();
+  const hostOk = approvedHosts.map(h=>h.toLowerCase()).includes(d);
+  const ran = getRunHistory().length > 0;
+  const steps = [
+    { t:'Sift the program — paste the Bugcrowd/HackerOne link in Program, tap “Sift this program”.', done: !!prog },
+    { t:'Add the in-scope hosts — tap “Add all in-scope hosts” in Program (flagged roots stay out).', done: approvedHosts.length > 0 },
+    { t:'Read the policy, then mark scope verified in Recon.', done: !!scopeVerified },
+    { t:'Pick ONE host — set the domain in Recon to an approved host. One host at a time.', done: hostOk },
+    { t:'Tap “Find vulnerabilities” on Home and let it run. Watch it live in the Live tab.', done: ran },
+    { t:'Test by hand — IDOR / broken access control first, then XSS and auth. A scanner hit is a lead, not a finding.', done: false },
+    { t:'Write the report — steps to reproduce + screenshot/video. Automated tool output alone gets rejected.', done: false }
+  ];
+  const nowIdx = steps.findIndex(x => !x.done);
+  const html = '<div class="steps"><p class="steps-h">Do this, in order</p>' + steps.map((x,i) =>
+    '<div class="step' + (x.done ? ' done' : (i === nowIdx ? ' now' : '')) + '"><span class="n">' + (x.done ? '✓' : (i+1)) + '</span><span>' + (i === nowIdx ? '<span class="do">DO THIS NEXT</span>' : '') + esc(x.t) + '</span></div>'
+  ).join('') + '</div>';
+  ['stepsBox','stepsBoxRecon','stepsBoxTargets','stepsBoxProgram'].forEach(id => { const el = $(id); if (el) el.innerHTML = html; });
+}
 function renderBlockers(){
+  renderSteps();
   const el=$('blockersBox'); if(!el) return;
   const b=computeBlockers();
   el.innerHTML = '<p class="psub" style="font-weight:700;color:#111">What is in the way</p>' + (b.length
@@ -2494,7 +2265,7 @@ function parseProgramText(raw){
   (text.match(/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+/gi)||[])
     .forEach(h=>{ h=h.toLowerCase().replace(/\.$/,''); const tld=h.split('.').pop();
       if (h.includes('.') && TLDS.includes(tld) && !JUNK_HOSTS.includes(h) && !/\.(png|jpg|jpeg|gif|css|js|svg|pdf)$/.test(h) && h.length<64 && !/^\d/.test(h.split('.')[0])) found[h]=true; });
-  // A bare root (unity.com) is NOT approved just because a download path
+  // A bare root (example.com) is NOT approved just because a download path
   // on it is listed — only flag it, never bulk-add it. A root is flagged
   // when subdomains of the same root are also listed.
   const roots = new Set(Object.keys(found).map(h=>h.split('.').slice(-2).join('.')));
@@ -2508,7 +2279,7 @@ function parseProgramText(raw){
   }).sort((a,b)=>(a.flagged?1:0)-(b.flagged?1:0) || a.rank-b.rank || a.h.localeCompare(b.h));
   const bounty = (text.match(/\$[\d,]+(?:\s*(?:–|-|to)\s*\$[\d,]+)?/g)||[]).slice(0,6);
   const excluded = EXCLUSION_PHRASES.filter(p=>lower.includes(p));
-  const name = (text.match(/([A-Z][A-Za-z0-9 .&-]{2,40})\s*(?:—|–|-)\s*Bugcrowd/i)||[])[1] || (text.match(/Unity|Confluence|Hyatt/i)||[])[0] || 'This program';
+  const name = (text.match(/([A-Z][A-Za-z0-9 .&-]{2,40})\s*(?:—|–|-)\s*Bugcrowd/i)||[])[1] || 'This program';
   return {platform, name, hosts, bounty, excluded, textLen:text.length};
 }
 function renderProgram(prog){
@@ -2602,7 +2373,7 @@ function renderNotes(){
 }
 function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function addNote(){
-  const t = prompt('New note for Unity:');
+  const t = prompt('New note:');
   if (t && t.trim()) { notes.push({t:t.trim(), scope:false}); store.set('notes', notes); renderNotes(); }
 }
 function delNote(i){ notes.splice(i,1); store.set('notes', notes); renderNotes(); }
@@ -2616,6 +2387,7 @@ function addTarget(){
 }
 const CHECKS = ['Asset eligibility — is the exact asset in scope?','Security impact — real confidentiality, integrity or availability impact?','Exploitability — reproducible reliably and safely?','Program eligibility — does the policy accept this class and method?','Evidence quality — enough for a reviewer to verify?'];
 function renderChecks(){
+  if (!$('checks')) return;
   const done = store.get('checks', {});
   $('checks').innerHTML = CHECKS.map((c,i) =>
     `<li class="check ${done[i]?'done':''}" onclick="toggleCheck(${i})">${c}</li>`).join('');
@@ -2625,6 +2397,7 @@ function toggleCheck(i){
   store.set('checks', done); renderChecks();
 }
 function renderFindings(){
+  if (!$('findingList')) return;
   $('findingList').innerHTML = findings.length ? findings.map((f,i) =>
     `<li onclick="explainFinding(${i})"><b>${esc(f.t)}</b><br><span style="color:#555">${esc(f.a)}</span> <span class="x" style="color:#999;cursor:pointer" onclick="event.stopPropagation();delFinding(${i})">×</span></li>`).join('')
     : '<li style="color:#666">No findings yet — a scanner alert is only a lead.</li>';
@@ -2762,7 +2535,7 @@ function copyReport(){
   if (navigator.clipboard) navigator.clipboard.writeText(el.value).catch(()=>{});
   $('copyMsg').textContent = 'Copied. Nothing was submitted.';
 }
-$('reportDraft').addEventListener('input', saveReportDraft); // v2.1.1 Bug 3: save every typed change
+if ($('reportDraft')) $('reportDraft').addEventListener('input', saveReportDraft); // v2.1.1 Bug 3: save every typed change
 function clearData(){
   if (confirm('Clear saved notes, targets, findings and checks?')) {
     ['notes','targets','findings','checks'].forEach(k => { try{ localStorage.removeItem('qcs:'+k); }catch(e){} });
@@ -2800,10 +2573,10 @@ $('toolList').innerHTML = [
   ['gitleaks','/data/data/com.termux/files/home/go/bin/gitleaks']
 ].map(([n,p]) => `<li><div class="toolrow"><b>${n}</b><span class="mono">${p}</span></div></li>`).join('');
 
-renderNotes(); renderTargets(); renderFindings(); renderChecks(); renderIdor();
+renderNotes(); renderTargets();
 const _savedDraft = store.get('reportDraft', '');
-if (_savedDraft) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
-renderApproved(); renderScopeGate(); renderTermuxStatus(); restoreProgram(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults(); liveReset();
+if (_savedDraft && $('reportDraft')) $('reportDraft').value = _savedDraft; // v2.1.1 Bug 3: restore the draft after a reload
+renderApproved(); renderBlockers(); renderScopeGate(); renderTermuxStatus(); restoreProgram(); restoreLastResult(); renderRunHistory(); renderLastRunLine(); renderResults(); liveReset();
 // v2.8.0: if a full "Find vulnerabilities" run finished before, show
 // its plain-English summary again — only when there are results to
 // back it up, so a fresh install never shows a stale summary.
